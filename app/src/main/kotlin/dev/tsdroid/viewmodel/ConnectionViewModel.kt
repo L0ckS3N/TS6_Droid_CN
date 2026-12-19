@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tsdroid.bridge.MAX_NICKNAME_COLLISION_ATTEMPTS
+import dev.tsdroid.bridge.TsAddressResolver
 import dev.tsdroid.bridge.hasNicknameCollision
 import dev.tsdroid.bridge.nicknameWithCollisionSuffix
 import dev.tsdroid.han.R
@@ -61,6 +62,8 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val address = MutableStateFlow("")
+    val useCustomPort = MutableStateFlow(false)
+    val port = MutableStateFlow("")
     val nickname = MutableStateFlow("")
     val password = MutableStateFlow("")
     val channel = MutableStateFlow("")
@@ -128,17 +131,42 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         val nickname: String
     )
 
+    fun setUseCustomPort(enabled: Boolean) {
+        useCustomPort.value = enabled
+        if (enabled && port.value.isBlank()) {
+            val (cleanHost, extractedPort) = TsAddressResolver.splitHostAndPort(address.value)
+            if (extractedPort != null) {
+                address.value = cleanHost
+                port.value = extractedPort
+            }
+        }
+    }
+
+    private fun buildValidatedAddress(): String? {
+        val rawHost = address.value.trim()
+        if (rawHost.isEmpty()) return null
+        if (useCustomPort.value) {
+            val portNum = port.value.trim().toIntOrNull()
+            if (portNum == null || portNum !in 1..65535) {
+                _error.value = getApplication<Application>().getString(R.string.error_invalid_port)
+                return null
+            }
+            return TsAddressResolver.combineHostAndPort(rawHost, portNum.toString())
+        }
+        return rawHost
+    }
+
     /**
-     * Validates and normalizes the server address and nickname before connection.
+     * Validates and normalizes the server address, optional port, and nickname before connection.
      *
      * @return Validated connection input, or `null` if validation fails.
      */
     private fun getValidatedConnectionInput(): ConnectionInput? {
-        val addr = address.value.trim()
+        val rawAddr = address.value.trim()
         val nick = nickname.value.trim()
 
         val errorRes = when {
-            addr.isEmpty() || nick.isEmpty() ->
+            rawAddr.isEmpty() || nick.isEmpty() ->
                 R.string.error_address_nickname_required
 
             nick.length < MIN_NICKNAME_LENGTH ->
@@ -152,14 +180,16 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
             return null
         }
 
+        val effectiveAddr = buildValidatedAddress() ?: return null
+
         return ConnectionInput(
-            address = addr,
+            address = effectiveAddr,
             nickname = nick
         )
     }
 
-    fun connect(onConnected: () -> Unit) {
-        val input = getValidatedConnectionInput() ?: return
+    fun connect(onConnected: () -> Unit): Boolean {
+        val input = getValidatedConnectionInput() ?: return false
         val addr = input.address
         val nick = input.nickname
 
@@ -168,7 +198,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
             _connectionState.value = ConnectionState.CONNECTED
             _error.value = null
             onConnected()
-            return
+            return true
         }
 
         _connectionState.value = ConnectionState.CONNECTING
@@ -183,7 +213,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-            return
+            return false
         }
 
         try {
@@ -192,7 +222,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         } catch (e: Exception) {
             _connectionState.value = ConnectionState.DISCONNECTED
             _error.value = e.message ?: getApplication<Application>().getString(R.string.connection_failed)
-            return
+            return false
         }
 
         // Cancel any previous connection attempt to avoid stale collectors
@@ -243,6 +273,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
                 _error.value = e.message ?: getApplication<Application>().getString(R.string.connection_failed)
             }
         }
+        return true
     }
 
     fun resumeExistingConnection(onConnected: () -> Unit): Boolean {
@@ -283,7 +314,10 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun connectBookmark(bookmark: ServerBookmark, onConnected: () -> Unit) {
-        address.value = bookmark.address
+        val (hostPart, portPart) = TsAddressResolver.splitHostAndPort(bookmark.address)
+        address.value = hostPart
+        useCustomPort.value = portPart != null
+        port.value = portPart ?: ""
         nickname.value = bookmark.nickname
         password.value = bookmark.password ?: ""
         channel.value = bookmark.channel ?: ""
@@ -323,12 +357,16 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { bookmarkStore.setAutoReconnect(enabled) }
     }
 
-    fun saveBookmark() {
-        val addr = address.value.trim()
+    fun saveBookmark(): Boolean {
+        val rawAddr = address.value.trim()
         val nick = nickname.value.trim()
-        if (addr.isEmpty()) return
+        if (rawAddr.isEmpty()) {
+            _error.value = getApplication<Application>().getString(R.string.error_address_required)
+            return false
+        }
+        val addr = buildValidatedAddress() ?: return false
         val bookmark = ServerBookmark(
-            name = addr.substringBefore(":"),
+            name = TsAddressResolver.splitHostAndPort(addr).first,
             address = addr,
             nickname = nick,
             password = password.value.trim().takeIf { it.isNotEmpty() },
@@ -343,6 +381,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
             }
             clearFields()
         }
+        return true
     }
 
     fun setEmblem(index: Int, address: String, emblem: String?) {
@@ -354,7 +393,10 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun editBookmark(bookmark: ServerBookmark, index: Int) {
-        address.value = bookmark.address
+        val (hostPart, portPart) = TsAddressResolver.splitHostAndPort(bookmark.address)
+        address.value = hostPart
+        useCustomPort.value = portPart != null
+        port.value = portPart ?: ""
         nickname.value = bookmark.nickname
         password.value = bookmark.password ?: ""
         channel.value = bookmark.channel ?: ""
@@ -369,6 +411,8 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     private fun clearFields() {
         _editingIndex.value = -1
         address.value = ""
+        useCustomPort.value = false
+        port.value = ""
         nickname.value = ""
         password.value = ""
         channel.value = ""
@@ -385,6 +429,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             try {
                 val channels = withContext(Dispatchers.IO) {
+                    val resolvedAddr = TsAddressResolver.resolve(addr)
                     // Probe with a throwaway identity: browsing must not sign
                     // in with the user's persistent identity — the server log
                     // records the quick joins, and an active session with the
@@ -404,7 +449,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
                                     if (e is CancellationException) throw e
                                     Log.w(TAG, "Failed to update identity nickname before browsing", e)
                                 }
-                                val c = Client(addr, identity, candidateNick, pw, null)
+                                val c = Client(resolvedAddr, identity, candidateNick, pw, null)
                                 client = c
                                 c.waitConnected()
                                 // Pump events until channels are available (or timeout)

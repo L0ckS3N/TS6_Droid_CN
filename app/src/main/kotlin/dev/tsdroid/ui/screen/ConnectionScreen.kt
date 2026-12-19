@@ -43,6 +43,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -87,6 +89,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -125,6 +128,8 @@ fun ConnectionScreen(
     viewModel: ConnectionViewModel = viewModel(),
 ) {
     val address by viewModel.address.collectAsStateWithLifecycle()
+    val useCustomPort by viewModel.useCustomPort.collectAsStateWithLifecycle()
+    val port by viewModel.port.collectAsStateWithLifecycle()
     val nickname by viewModel.nickname.collectAsStateWithLifecycle()
     val password by viewModel.password.collectAsStateWithLifecycle()
     val channel by viewModel.channel.collectAsStateWithLifecycle()
@@ -157,6 +162,7 @@ fun ConnectionScreen(
     // without it back would leave the screen with a half-filled form still pinned open.
     BackHandler(enabled = showBottomSheet) {
         showBottomSheet = false
+        viewModel.clearError()
         viewModel.cancelEdit()
     }
     BackHandler(enabled = menuIndex != null) { menuIndex = null }
@@ -219,10 +225,12 @@ fun ConnectionScreen(
     }
     val sessionRunning = connectionState == ConnectionState.CONNECTED
 
-    LaunchedEffect(error) {
-        error?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearError()
+    LaunchedEffect(error, showBottomSheet) {
+        if (!showBottomSheet) {
+            error?.let {
+                snackbarHostState.showSnackbar(it)
+                viewModel.clearError()
+            }
         }
     }
 
@@ -527,6 +535,7 @@ fun ConnectionScreen(
                                 indication = null,
                             ) {
                                 showBottomSheet = false
+                                viewModel.clearError()
                                 viewModel.cancelEdit()
                             },
                     )
@@ -549,6 +558,7 @@ fun ConnectionScreen(
                                     val draggedFar = sheetOffset.value > with(density) { 96.dp.toPx() }
                                     if (draggedFar || velocity > 1200f) {
                                         showBottomSheet = false
+                                        viewModel.clearError()
                                         viewModel.cancelEdit()
                                         sheetOffset.snapTo(0f)
                                     } else {
@@ -602,27 +612,91 @@ fun ConnectionScreen(
                                     )
 
                                     OutlinedTextField(
-                                    value = address,
-                                    onValueChange = { viewModel.address.value = it },
-                                    label = { Text(stringResource(R.string.server_address)) },
-                                    placeholder = { Text(stringResource(R.string.server_address_placeholder)) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    maxLines = 1,
-                                    enabled = !isConnecting,
-                                    colors = glassTextFieldColors,
-                                )
+                                        value = address,
+                                        onValueChange = {
+                                            viewModel.address.value = it
+                                            viewModel.clearError()
+                                        },
+                                        label = { Text(stringResource(R.string.server_address)) },
+                                        placeholder = { Text(stringResource(R.string.server_address_placeholder)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        maxLines = 1,
+                                        enabled = !isConnecting,
+                                        colors = glassTextFieldColors,
+                                    )
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !isConnecting) {
+                                                viewModel.setUseCustomPort(!useCustomPort)
+                                                viewModel.clearError()
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = useCustomPort,
+                                            onCheckedChange = {
+                                                viewModel.setUseCustomPort(it)
+                                                viewModel.clearError()
+                                            },
+                                            enabled = !isConnecting,
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.custom_port_option),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    if (useCustomPort) R.string.custom_port_direct_hint
+                                                    else R.string.custom_port_resolve_hint
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+
+                                    AnimatedVisibility(visible = useCustomPort) {
+                                        val portNum = port.trim().toIntOrNull()
+                                        val isPortInvalid = port.isNotEmpty() && (portNum == null || portNum !in 1..65535)
+                                        OutlinedTextField(
+                                            value = port,
+                                            onValueChange = { input ->
+                                                viewModel.port.value = input.filter { it.isDigit() }.take(5)
+                                                viewModel.clearError()
+                                            },
+                                            label = { Text(stringResource(R.string.server_port)) },
+                                            placeholder = { Text("9987") },
+                                            isError = isPortInvalid,
+                                            supportingText = if (isPortInvalid) {
+                                                { Text(stringResource(R.string.error_invalid_port)) }
+                                            } else null,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true,
+                                            maxLines = 1,
+                                            enabled = !isConnecting,
+                                            colors = glassTextFieldColors,
+                                        )
+                                    }
 
                                     OutlinedTextField(
-                                    value = nickname,
-                                    onValueChange = { viewModel.nickname.value = it },
-                                    label = { Text(stringResource(R.string.nickname)) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    maxLines = 1,
-                                    enabled = !isConnecting,
-                                    colors = glassTextFieldColors,
-                                )
+                                        value = nickname,
+                                        onValueChange = {
+                                            viewModel.nickname.value = it
+                                            viewModel.clearError()
+                                        },
+                                        label = { Text(stringResource(R.string.nickname)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        maxLines = 1,
+                                        enabled = !isConnecting,
+                                        colors = glassTextFieldColors,
+                                    )
 
                                     OutlinedTextField(
                                     value = password,
@@ -661,6 +735,14 @@ fun ConnectionScreen(
                                 )
 
                                 }
+                                error?.let { errMsg ->
+                                    Text(
+                                        text = errMsg,
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(top = 8.dp),
+                                    )
+                                }
                                 // Outside the scrolling block, so the actions never scroll out of reach.
                                 Row(
                                     modifier = Modifier
@@ -670,8 +752,9 @@ fun ConnectionScreen(
                                 ) {
                                     Button(
                                         onClick = {
-                                            showBottomSheet = false
-                                            viewModel.connect(onConnected)
+                                            if (viewModel.connect(onConnected)) {
+                                                showBottomSheet = false
+                                            }
                                         },
                                         modifier = Modifier.weight(1f),
                                         enabled = !isConnecting,
@@ -687,8 +770,9 @@ fun ConnectionScreen(
                                     }
 
                                     FilledTonalButton(onClick = {
-                                        viewModel.saveBookmark()
-                                        showBottomSheet = false
+                                        if (viewModel.saveBookmark()) {
+                                            showBottomSheet = false
+                                        }
                                     }) {
                                         Icon(AppIcons.Star, contentDescription = null)
                                         Spacer(Modifier.width(4.dp))

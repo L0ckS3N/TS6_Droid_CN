@@ -18,6 +18,11 @@ gradle.properties
 app/src/main/jniLibs/*
 !app/src/main/jniLibs/arm64-v8a/
 
+# Build outputs
+*.apk
+*.Apk
+*.sha256
+
 # Signing
 *.keystore
 *.jks

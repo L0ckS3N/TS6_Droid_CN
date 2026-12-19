@@ -204,6 +204,9 @@ class TsClient {
 
                 _state.value = ConnectionState.CONNECTING
 
+                val resolvedAddress = TsAddressResolver.resolve(address)
+                Log.i(TAG, "Connecting to '$address' (resolved: '$resolvedAddress')")
+
                 var lastFailure: Throwable? = null
                 for (attempt in 0 until MAX_NICKNAME_COLLISION_ATTEMPTS) {
                     val candidateNickname = nicknameWithCollisionSuffix(nickname, attempt)
@@ -217,7 +220,7 @@ class TsClient {
                             if (e is CancellationException) throw e
                             Log.w(TAG, "Failed to update identity nickname before connect", e)
                         }
-                        val c = Client(address, identity, candidateNickname, password, channel)
+                        val c = Client(resolvedAddress, identity, candidateNickname, password, channel)
                         pendingClient = c
                         c.waitConnected()
                         pendingClientConnected = true

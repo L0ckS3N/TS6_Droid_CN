@@ -17,7 +17,11 @@
 
     <!-- ConnectionScreen -->
     <string name="server_address">Adresse du serveur</string>
-    <string name="server_address_placeholder">localhost:9987</string>
+    <string name="server_address_placeholder">example.com ou 127.0.0.1</string>
+    <string name="custom_port_option">Spécifier le port (optionnel)</string>
+    <string name="custom_port_direct_hint">Coché : connexion directe au port spécifié</string>
+    <string name="custom_port_resolve_hint">Non coché : résolution auto SRV / domaine</string>
+    <string name="server_port">Port</string>
     <string name="nickname">Pseudo</string>
     <string name="password_optional">Mot de passe (optionnel)</string>
     <string name="channel_optional">Channel (optionnel)</string>
@@ -187,6 +191,8 @@
     <string name="unknown_sender">Inconnu</string>
     <string name="me_sender">Moi</string>
     <string name="error_address_nickname_required">L\'adresse et le pseudo sont requis</string>
+    <string name="error_address_required">L\'adresse du serveur est requise</string>
+    <string name="error_invalid_port">Veuillez saisir un port valide (1–65535)</string>
     <string name="error_nickname_too_short">Le pseudo doit contenir au moins 3 caractères</string>
     <string name="connection_failed">Échec de la connexion</string>
     <string name="browse_failed">Échec du parcours des channels</string>

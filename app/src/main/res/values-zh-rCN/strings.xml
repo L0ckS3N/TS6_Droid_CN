@@ -16,7 +16,11 @@
 
     <!-- ConnectionScreen -->
     <string name="server_address">服务器地址</string>
-    <string name="server_address_placeholder">localhost:9987</string>
+    <string name="server_address_placeholder">example.com 或 127.0.0.1</string>
+    <string name="custom_port_option">指定端口（可选）</string>
+    <string name="custom_port_direct_hint">已勾选：直接连接指定地址与端口</string>
+    <string name="custom_port_resolve_hint">未勾选：自动解析 SRV / 域名地址</string>
+    <string name="server_port">端口</string>
     <string name="nickname">昵称</string>
     <string name="password_optional">密码（可选）</string>
     <string name="channel_optional">频道（可选）</string>
@@ -186,6 +190,8 @@
     <string name="unknown_sender">未知</string>
     <string name="me_sender">我</string>
     <string name="error_address_nickname_required">地址和昵称为必填项</string>
+    <string name="error_address_required">请输入服务器地址</string>
+    <string name="error_invalid_port">请输入有效端口（1-65535）</string>
     <string name="error_nickname_too_short">昵称至少需要3个字符</string>
     <string name="connection_failed">连接失败</string>
     <string name="browse_failed">浏览频道失败</string>
