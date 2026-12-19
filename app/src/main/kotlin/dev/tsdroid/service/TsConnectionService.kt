@@ -1,5 +1,6 @@
 package dev.tsdroid.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
@@ -47,6 +49,7 @@ import dev.tsdroid.bridge.AvatarCache
 import dev.tsdroid.bridge.TsClient
 import dev.tsdroid.data.AwayStatus
 import dev.tsdroid.data.BookmarkStore
+import dev.tsdroid.data.IncomingPoke
 import dev.tsdroid.data.SessionSnapshot
 import dev.tsdroid.data.SessionSnapshotStore
 import dev.tsdroid.data.SettingsStore
@@ -57,7 +60,9 @@ import dev.tslib.ConnectionState
 import dev.tslib.Identity
 import dev.tslib.User
 import java.io.File
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -224,6 +229,11 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
     // ── Floating window state ────────────────────────────────────────────────
     /** Whether the Activity is on screen. The window is for the times it is not. */
     private var appInForeground = TsDroidApp.isAppForeground
+    /** Whether ServerScreen is currently composed and visible to show in-app poke dialogs. */
+    @Volatile private var serverScreenVisible = false
+    @Volatile private var appLanguageTag: String? = null
+    private val pokeNotificationSeq = AtomicInteger(0)
+    private val activePokeNotificationIds = Collections.synchronizedSet(mutableSetOf<Int>())
     /** The user's "启用悬浮窗" setting, mirrored here so the service can act on changes. */
     private var overlayEnabled = false
     /** Messages that arrived while the app was away, shown as a badge on the bubble. */
@@ -263,7 +273,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
 
     // ── Keep-alive (being killed by the system and coming back) ───────────────
     /** The user's "后台保活" setting; mirror keeps the shortcuts below allocation-free. */
-    @Volatile private var keepAliveEnabled = true
+    @Volatile private var keepAliveEnabled = false
     /** Session credentials on disk, so a process that was killed can be rebuilt. */
     private lateinit var sessionStore: SessionSnapshotStore
     private lateinit var keepAliveStats: KeepAliveStats
@@ -438,7 +448,16 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
             )
         }.launchIn(serviceScope)
 
+        // Incoming pokes trigger a high-priority notification whenever ServerScreen is not
+        // actively on screen (app in background, or user navigated to Home / Settings).
+        tsClient.pokeEvents.onEach { poke ->
+            if (!appInForeground || !serverScreenVisible) {
+                postPokeNotification(poke)
+            }
+        }.launchIn(serviceScope)
+
         // The setting can change while a session runs, and it changes what the window does.
+        SettingsStore(this).language.onEach { appLanguageTag = it }.launchIn(serviceScope)
         SettingsStore(this).appearance.onEach { startOverlayCollapsed = it.startCollapsed }.launchIn(serviceScope)
         SettingsStore(this).enableFloatingWindow.onEach { enabled ->
             overlayEnabled = enabled
@@ -1077,6 +1096,96 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         }
         manager.createNotificationChannel(channel)
         runCatching { manager.deleteNotificationChannel(TsDroidApp.CHANNEL_ID_CONNECTION_LEGACY) }
+
+        val pokeChannel = NotificationChannel(
+            TsDroidApp.CHANNEL_ID_POKE,
+            getString(R.string.channel_poke),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = getString(R.string.channel_poke_desc)
+            setShowBadge(true)
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(pokeChannel)
+    }
+
+    fun setServerScreenVisible(visible: Boolean) {
+        serverScreenVisible = visible
+        if (visible && appInForeground) {
+            cancelPokeNotifications()
+        }
+    }
+
+    fun cancelPokeNotifications() {
+        val ids = synchronized(activePokeNotificationIds) {
+            activePokeNotificationIds.toList().also { activePokeNotificationIds.clear() }
+        }
+        if (ids.isEmpty()) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        for (id in ids) {
+            runCatching { manager.cancel(id) }
+        }
+    }
+
+    private fun postPokeNotification(poke: IncomingPoke) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "Skipping poke notification: POST_NOTIFICATIONS permission not granted")
+            return
+        }
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val strings = localizedNotificationContext()
+        val senderName = poke.pokerName.ifBlank {
+            if (poke.pokerId > 0) strings.getString(R.string.user_fallback, poke.pokerId)
+            else strings.getString(R.string.unknown_sender)
+        }
+        val title = strings.getString(R.string.poke_received_title, senderName)
+        val body = poke.message.ifBlank { strings.getString(R.string.poke_received_empty_message) }
+        val notificationId = POKE_NOTIFICATION_BASE_ID + (pokeNotificationSeq.incrementAndGet() % 100)
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_OPEN_SERVER, true)
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            notificationId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(this, TsDroidApp.CHANNEL_ID_POKE)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setSmallIcon(R.drawable.ic_voice_notification)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        try {
+            manager.notify(notificationId, notification)
+            activePokeNotificationIds.add(notificationId)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Poke notification refused by system", e)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to post poke notification", t)
+        }
+    }
+
+    private fun localizedNotificationContext(): Context {
+        val tag = appLanguageTag ?: return this
+        return runCatching {
+            val locale = Locale.forLanguageTag(tag)
+            val configuration = Configuration(resources.configuration)
+            configuration.setLocale(locale)
+            configuration.setLocales(LocaleList(locale))
+            createConfigurationContext(configuration)
+        }.getOrDefault(this)
     }
 
     /**
@@ -1112,6 +1221,8 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         sessionStatus = AwayStatus.ONLINE
         sessionAwayMessage = ""
         tsClient.forgetAway()
+        tsClient.clearPendingPokes()
+        cancelPokeNotifications()
         audioBridge.setForcedMuted(false)
         manualConnectPending = true
         reconnectJob?.cancel()
@@ -1252,6 +1363,8 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         }
         unregisterNetworkCallback()
         hideFloatingWindow()
+        tsClient.clearPendingPokes()
+        cancelPokeNotifications()
         audioBridge.stopCapture()
         releaseWakeLock()
         WhisperManager.detach()
@@ -1382,6 +1495,9 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         }
         if (tsClient.isConnected && microphoneAllowed() && !audioBridge.isCapturing.value) {
             serviceScope.launch { audioBridge.startCapture(noiseSuppressionSetting()) }
+        }
+        if (serverScreenVisible) {
+            cancelPokeNotifications()
         }
         updateNotification()
     }

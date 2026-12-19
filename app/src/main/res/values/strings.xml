@@ -13,6 +13,8 @@
     <string name="user_muted">Muted</string>
     <string name="channel_connection">Connection</string>
     <string name="channel_connection_desc">Notification de connexion au serveur</string>
+    <string name="channel_poke">Alertes de poke</string>
+    <string name="channel_poke_desc">Alertes lorsqu’un autre utilisateur vous envoie un poke</string>
     <string name="accessibility_service_desc">TeamSpeak 6 Global Voice Controller</string>
 
     <!-- ConnectionScreen -->
@@ -211,14 +213,16 @@
     <string name="about_software">À propos</string>
     <string name="about_back">← Retour</string>
     <string name="about_credits_title">Crédits &amp; Origines</string>
-    <string name="about_credits_desc">Ce projet est basé sur l\'excellent projet open-source de Grégory D, avec une localisation approfondie et des améliorations de fonctionnalités. Un grand merci à l\'auteur original pour ses contributions exceptionnelles à la communauté vocale open-source !</string>
-    <string name="about_enhancement_title">Déclaration de Localisation &amp; Amélioration</string>
-    <string name="about_enhancement_desc">Cette version propose une localisation en texte intégral par yuaxi, ainsi qu\'une refonte complète du code de compatibilité système pour résoudre plusieurs problèmes de plantage en arrière-plan. De plus, pour le cas d\'utilisation des communications vocales tactiques sur mobile, un développement secondaire exclusif a ajouté des fonctionnalités de base telles que la [Console Flottante Translucide Minimaliste], optimisant considérablement l\'expérience d\'interaction micro/muet pendant l\'e-sport et les jeux.</string>
-    <string name="about_license_title">Licence Open Source (GPLv3)</string>
-    <string name="about_license_desc">Ce projet suit strictement la licence open-source GNU GPLv3 (GNU General Public License v3). Cela signifie que tout individu ou équipe modifiant ou dérivant des redistributions de ce projet DOIT le garder entièrement open-source, adopter inconditionnellement la licence GPLv3, et conserver l\'attribution des droits d\'auteur de l\'auteur original (Grégory D) et du développeur secondaire (yuaxi). Toute forme de redistribution en source fermée, de chiffrement secondaire ou de profit secret est strictement interdite !</string>
-    <string name="about_repo_title">Dépôt Source Officiel &amp; Mises à jour</string>
-    <string name="about_repo_desc">Le code source complet de ce projet, les itérations officielles des fonctionnalités, les optimisations de l\'expérience et les correctifs d\'urgence seront publiés en priorité et de manière indépendante sur mon dépôt GitHub officiel. N\'hésitez pas à mettre une étoile (Star), à suivre, à signaler des problèmes (Issues) ou à soumettre des PR :</string>
-    <string name="about_repo_link">🔗 Cliquez pour visiter le dépôt GitHub open-source de yuaxi</string>
+    <string name="about_credits_desc">Ce projet est issu du projet open-source TS6_Droid de Grégory D et développé sur la base du fork localisé TS6_Droid_CN de yuaxi. Un grand merci à l\'auteur original et au mainteneur en amont pour leurs contributions à la communauté vocale open-source !</string>
+    <string name="about_enhancement_title">Déclaration du fork &amp; Améliorations</string>
+    <string name="about_enhancement_desc">Ce fork est maintenu par L0ckS3N à partir de TS6_Droid_CN de yuaxi. Tout en conservant la localisation, la console flottante et les améliorations de stabilité en amont, il ajoute la résolution automatique DNS SRV / TSDNS native Android, la connexion directe sur port personnalisé ainsi que le Poke bidirectionnel (envoi et alertes au premier/arrière-plan), avec la récupération de session en arrière-plan désactivée par défaut (activable dans les paramètres).</string>
+    <string name="about_license_title">Licence Open Source (GNU GPLv3)</string>
+    <string name="about_license_desc">Ce projet est publié sous licence GNU General Public License v3 (GPLv3). Toute version modifiée ou redistribuée doit rester entièrement open-source sous GPLv3 et conserver l\'attribution de l\'auteur original (Grégory D), du développeur en amont (yuaxi) et du mainteneur de ce fork (L0ckS3N), avec une mention claire des modifications. Ce logiciel est fourni « en l\'état », sans aucune garantie.</string>
+    <string name="about_repo_title">Dépôt Source &amp; Projets en amont</string>
+    <string name="about_repo_desc">Le code source complet, les notes de version et les builds de ce fork sont publiés librement sur GitHub, avec les liens vers les dépôts en amont :</string>
+    <string name="about_repo_link">🔗 Visiter le dépôt fork de L0ckS3N (L0ckS3N/TS6_Droid_CN)</string>
+    <string name="about_upstream_cn_link">🔗 Dépôt en amont localisé (YUAXI/TS6_Droid_CN)</string>
+    <string name="about_upstream_original_link">🔗 Dépôt open-source original (flamme-demon/TS6_Droid)</string>
     <string name="about_warning_title">⚠️ Avertissement de Fraude</string>
     <string name="about_warning_desc">Ce programme est un produit purement bénévole et à but non lucratif destiné à l\'échange technique open-source. Il est entièrement GRATUIT et entièrement OPEN-SOURCE ! Toute forme de vente commerciale, d\'achat groupé ou de facturation via des codes d\'activation est strictement interdite. Si vous avez obtenu ce logiciel via des canaux payants (tels que des bots de revente, des plateformes de trading, des services de téléchargement payants, etc.), vous avez été victime d\'une arnaque ! Veuillez immédiatement lancer une demande de remboursement pour infraction sur la plateforme, et rendez-vous sur le dépôt open-source officiel pour signaler les revendeurs au marché noir !</string>
     <string name="about_contributors_title">Contributeurs</string>
@@ -296,4 +300,19 @@
     <string name="crash_export">Tout sauver</string>
     <string name="crash_export_failed">Échec de la sauvegarde. Le rapport reste disponible.</string>
     <string name="floating_overlay_no_messages">Aucun nouveau message privé ou de canal</string>
+
+    <!-- Poke -->
+    <string name="poke_user">Poke</string>
+    <string name="poke_dialog_title">Envoyer un poke à %1$s</string>
+    <string name="poke_message_label">Message (optionnel)</string>
+    <string name="poke_message_placeholder">Message optionnel\u2026</string>
+    <string name="poke_message_hint">100 octets UTF-8 max ; laissez vide pour envoyer</string>
+    <string name="poke_message_too_long">Dépasse la limite de 100 octets</string>
+    <string name="poke_send">Envoyer</string>
+    <string name="poke_sent_toast">Poke envoyé à %1$s</string>
+    <string name="poke_received_title">%1$s vous a envoyé un poke</string>
+    <string name="poke_received_empty_message">Vous a envoyé un poke</string>
+    <string name="poke_acknowledge">OK</string>
+    <string name="poke_back">Répondre</string>
+    <string name="poke_dismiss_all">Tout fermer (%1$d)</string>
 </resources>

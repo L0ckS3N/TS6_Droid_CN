@@ -45,8 +45,18 @@ fun AboutScreen(onBack: () -> Unit) {
 @Composable
 private fun AboutContent(onBack: () -> Unit) {
     val context = LocalContext.current
-    val repoUrl = "https://github.com/YUAXI/TS6_Droid_CN"
+    val repoUrl = "https://github.com/L0ckS3N/TS6_Droid_CN"
+    val upstreamCnUrl = "https://github.com/YUAXI/TS6_Droid_CN"
+    val originalRepoUrl = "https://github.com/flamme-demon/TS6_Droid"
     val scrollState = rememberScrollState()
+
+    fun openUrl(target: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
 
     var contributors by remember { mutableStateOf<List<GitHubContributor>>(emptyList()) }
     var isLoadingContributors by remember { mutableStateOf(true) }
@@ -54,8 +64,9 @@ private fun AboutContent(onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             try {
-                val url = URL("https://api.github.com/repos/YUAXI/TS6_Droid_CN/contributors")
+                val url = URL("https://api.github.com/repos/L0ckS3N/TS6_Droid_CN/contributors")
                 val conn = url.openConnection()
+                conn.setRequestProperty("User-Agent", "TS6-Droid")
                 conn.connectTimeout = 10000
                 conn.readTimeout = 10000
                 val json = conn.getInputStream().bufferedReader().use { it.readText() }
@@ -145,13 +156,23 @@ private fun AboutContent(onBack: () -> Unit) {
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.labelLarge,
             textDecoration = TextDecoration.Underline,
-            modifier = Modifier.clickable {
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(repoUrl))
-                    context.startActivity(intent)
-                } catch (_: Exception) {
-                }
-            }
+            modifier = Modifier.clickable { openUrl(repoUrl) }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.about_upstream_cn_link),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelMedium,
+            textDecoration = TextDecoration.Underline,
+            modifier = Modifier.clickable { openUrl(upstreamCnUrl) }
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.about_upstream_original_link),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelMedium,
+            textDecoration = TextDecoration.Underline,
+            modifier = Modifier.clickable { openUrl(originalRepoUrl) }
         )
 
         Spacer(modifier = Modifier.height(28.dp))

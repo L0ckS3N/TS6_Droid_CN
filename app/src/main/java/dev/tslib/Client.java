@@ -230,6 +230,18 @@ public class Client implements AutoCloseable {
     }
 
     /**
+     * Poke a user with an optional message.
+     *
+     * @param userId target user ID
+     * @param msg    optional poke message (must not be null; pass "" for empty)
+     * @throws TsLibException on error
+     */
+    public void sendPoke(int userId, String msg) {
+        checkNotClosed();
+        nativeSendPoke(nativePtr, userId, msg != null ? msg : "");
+    }
+
+    /**
      * Set the whisper (密聊) target set for outgoing voice. While the set is
      * non-empty, every packet captured via {@link #sendAudio(byte[], int)} is
      * sent as a whisper packet to exactly these clients, channels and server
@@ -473,6 +485,7 @@ public class Client implements AutoCloseable {
     private static native void nativeSendServerMessage(long ptr, String msg);
     private static native void nativeSendChannelMessage(long ptr, String msg);
     private static native void nativeSendPrivateMessage(long ptr, int userId, String msg);
+    private static native void nativeSendPoke(long ptr, int userId, String msg);
     private static native void nativeSetWhisperTargets(long ptr, int[] clients, long[] channels, long[] groups);
     private static native ServerGroup[] nativeGetServerGroups(long ptr);
     private static native ChannelGroup[] nativeGetChannelGroups(long ptr);

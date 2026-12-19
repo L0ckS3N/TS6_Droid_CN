@@ -1,6 +1,7 @@
 package dev.tsdroid
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,6 +29,12 @@ import kotlinx.coroutines.runBlocking
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_OPEN_SERVER = "dev.tsdroid.extra.OPEN_SERVER"
+    }
+
+    private var openServerRequest by mutableIntStateOf(0)
+
     override fun attachBaseContext(newBase: Context) {
         // The language has to be settled before anything is inflated, so it is the first thing the
         // activity needs. It is normally already read by now — TsDroidApp starts that read on a
@@ -46,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
         enableEdgeToEdge()
         setContent {
             var showSplash by remember { mutableStateOf(true) }
@@ -65,7 +73,7 @@ class MainActivity : ComponentActivity() {
                             // Host dialogs above the floating bars, outside the calling screen's clip.
                             val overlayHost = rememberGlassOverlayHostState()
                             CompositionLocalProvider(LocalGlassOverlayHost provides overlayHost) {
-                                AppNavigation()
+                                AppNavigation(openServerRequest = openServerRequest)
                             }
                             GlassOverlayHost(overlayHost)
                         }
@@ -76,6 +84,19 @@ class MainActivity : ComponentActivity() {
                     CrashReportOverlay()
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_SERVER, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_SERVER)
+            openServerRequest++
         }
     }
 

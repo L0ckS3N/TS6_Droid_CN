@@ -2,6 +2,7 @@ package dev.tsdroid.ui.component
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,7 @@ fun UserPanelSheet(
     onVolumeCommit: (Float) -> Unit,
     onToggleMute: () -> Unit,
     onPrivateMessage: () -> Unit,
+    onPoke: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     /** True while this member is on the whisper target list. */
     isWhisperTarget: Boolean = false,
@@ -252,8 +254,18 @@ fun UserPanelSheet(
             }
         }
 
-        TextButton(onClick = onPrivateMessage) {
-            Text(stringResource(R.string.private_message))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(onClick = onPrivateMessage) {
+                Text(stringResource(R.string.private_message))
+            }
+            if (onPoke != null) {
+                TextButton(onClick = onPoke) {
+                    Text(stringResource(R.string.poke_user))
+                }
+            }
         }
     }
 }

@@ -22,8 +22,10 @@ import dev.tsdroid.bridge.TsFileEntry
 import dev.tsdroid.bridge.VadGate
 import dev.tsdroid.data.AwayStatus
 import dev.tsdroid.data.BookmarkStore
+import dev.tsdroid.data.IncomingPoke
 import dev.tsdroid.data.MessageStore
 import dev.tsdroid.data.NicknameRules
+import dev.tsdroid.data.PokeRules
 import dev.tsdroid.data.PrivateConversations
 import dev.tsdroid.data.ChatLinkParser
 import dev.tsdroid.data.attachmentPath
@@ -377,10 +379,14 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
     // Track which channels we've already queried permissions for
     private val queriedPermChannels = mutableSetOf<Long>()
 
+    private val _pendingPokes = MutableStateFlow<List<IncomingPoke>>(emptyList())
+    val pendingPokes: StateFlow<List<IncomingPoke>> = _pendingPokes.asStateFlow()
+
     // Track chat visibility to avoid incrementing unread for visible tab
     var isChatOpen = false
     var activeChatTab = 0
     var activePmPeerKey: String? = null
+    private var serverScreenVisible = false
 
     private var bound = false
 
@@ -467,7 +473,9 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
                 settingsStore.vadThresholdDb.collect { audioBridge?.setVadThresholdDb(it) }
             }
             connectionService = service
+            service.setServerScreenVisible(serverScreenVisible)
             viewModelScope.launch { service.avatarCache.avatars.collect { _avatars.value = it } }
+            viewModelScope.launch { service.tsClient.pendingPokes.collect { _pendingPokes.value = it } }
             _awayStatus.value = service.sessionStatus
             _awayMessage.value = service.sessionAwayMessage
             queriedPermChannels.clear()
@@ -909,6 +917,38 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
         _privateMessages.value = current
         pendingOwnEchoes.addLast(PendingEcho("private", resolvedKey, text, System.currentTimeMillis()))
         scheduleSave()
+    }
+
+    /**
+     * Send a TeamSpeak poke (`clientpoke`) with an optional message (up to 100 UTF-8 bytes).
+     *
+     * @return true if dispatched to an active connection, false if invalid or disconnected
+     */
+    fun sendPoke(userId: Int, message: String): Boolean {
+        val normalized = PokeRules.normalizeMessage(message)
+        if (!PokeRules.isValidMessage(normalized)) return false
+        val client = tsClient ?: return false
+        if (!client.isConnected) return false
+        client.sendPoke(userId, normalized)
+        return true
+    }
+
+    fun dismissCurrentPoke() {
+        val client = tsClient ?: return
+        client.dismissCurrentPoke()
+        if (client.pendingPokes.value.isEmpty()) {
+            connectionService?.cancelPokeNotifications()
+        }
+    }
+
+    fun dismissAllPokes() {
+        tsClient?.clearPendingPokes()
+        connectionService?.cancelPokeNotifications()
+    }
+
+    fun setServerScreenVisible(visible: Boolean) {
+        serverScreenVisible = visible
+        connectionService?.setServerScreenVisible(visible)
     }
 
     fun moveToChannel(channelId: Long) {
@@ -1589,6 +1629,7 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         saveNow()
+        connectionService?.setServerScreenVisible(false)
         bound = false
         tsClient = null
         audioBridge = null

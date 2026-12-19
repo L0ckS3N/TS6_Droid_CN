@@ -13,6 +13,8 @@
     <string name="user_muted">已静音</string>
     <string name="channel_connection">连接</string>
     <string name="channel_connection_desc">服务器连接通知</string>
+    <string name="channel_poke">被戳提醒</string>
+    <string name="channel_poke_desc">收到其他用户戳一下时的高优先级提醒</string>
 
     <!-- ConnectionScreen -->
     <string name="server_address">服务器地址</string>
@@ -210,14 +212,16 @@
     <string name="about_software">关于软件</string>
     <string name="about_back">← 返回</string>
     <string name="about_credits_title">致谢与开发源流</string>
-    <string name="about_credits_desc">本项目基于 Grégory D 的优秀开源项目进行深度汉化、本地化适配与功能二次开发。由衷感谢原作者对开源语音社区做出的杰出贡献！</string>
-    <string name="about_enhancement_title">汉化与二次开发声明</string>
-    <string name="about_enhancement_desc">本版本由 yuaxi 进行全文本深度汉化，全面重构了系统兼容性代码以修复多项底层挂机闪退问题。同时，针对移动端常驻战术语音挂机场景，独家二次开发新增了【全新极简半透明常驻悬浮窗控制台】等核心功能，大幅度优化了电竞与游戏过程中的开麦/静音交互体验。</string>
-    <string name="about_license_title">开源许可证协议 (License)</string>
-    <string name="about_license_desc">本项目严格遵循 GNU GPLv3 (GNU General Public License v3) 开源许可证协议。这意味着任何个人或团队基于本项目修改、衍生出的任何再分发版本，都必须强制性保持完全开源，且必须无条件沿用 GPLv3 协议，同时必须完整保留原作者 (Grégory D) 与二开汉化作者 (yuaxi) 的版权署名。严禁任何形式的闭源打包、二次加密或暗中牟利！</string>
-    <string name="about_repo_title">官方源码仓库与持续更新</string>
-    <string name="about_repo_desc">本项目的完整源代码、后续的正式版本功能迭代、体验优化以及紧急 Bug 修复补丁，均会第一时间在我的官方 GitHub 仓库中独立发布。欢迎前往点星(Star)关注、反馈 Issues 或提交 PR：</string>
-    <string name="about_repo_link">🔗 点击访问 yuaxi 的 GitHub 开源仓库地址</string>
+    <string name="about_credits_desc">本项目源自 Grégory D 开发的开源项目 TS6_Droid，并基于 yuaxi 维护的汉化增强版 TS6_Droid_CN 进行三次开发。衷心感谢原作者与上游汉化开发者对开源语音社区做出的贡献！</string>
+    <string name="about_enhancement_title">三改版本与功能增强说明</string>
+    <string name="about_enhancement_desc">本版本由 L0ckS3N 基于 yuaxi 的 TS6_Droid_CN 维护与功能扩展。在完整保留上游全文本汉化、常驻悬浮窗控制台及稳定性优化的基础上，进一步新增了安卓原生 DNS SRV / TSDNS 自动解析、可选端口直连以及双向戳人（Poke 主动发戳与前后台提醒）等功能，并将「被系统回收后自动恢复」默认调整为关闭（仍可在设置中按需开启）。</string>
+    <string name="about_license_title">开源许可证协议 (GNU GPLv3)</string>
+    <string name="about_license_desc">本项目严格遵循 GNU GPLv3 (GNU General Public License v3) 开源许可证协议发布。任何基于本项目的修改或再分发版本都必须保持完全开源、继续沿用 GPLv3 协议，并完整保留原作者（Grégory D）、上游汉化作者（yuaxi）及本衍生版维护者（L0ckS3N）的署名与修改说明。本软件按“现状”提供，不附带任何明示或暗示担保。</string>
+    <string name="about_repo_title">源码仓库与上游项目</string>
+    <string name="about_repo_desc">本三改版本的完整源代码、更新说明与安装包均在以下 GitHub 开源仓库公开发布，同时保留上游项目链接便于溯源：</string>
+    <string name="about_repo_link">🔗 访问 L0ckS3N 的三改开源仓库 (L0ckS3N/TS6_Droid_CN)</string>
+    <string name="about_upstream_cn_link">🔗 上游汉化版仓库 (YUAXI/TS6_Droid_CN)</string>
+    <string name="about_upstream_original_link">🔗 原作者开源仓库 (flamme-demon/TS6_Droid)</string>
     <string name="about_warning_title">⚠️ 谨防受骗（郑重免责声明）</string>
     <string name="about_warning_desc">本程序属于纯公益、非盈利性质的开源技术交流产物，完全免费，完全开源！严禁任何形式的商业兜售、打包买断或捆绑卡密收费行为。如果您是通过付费渠道（如二手机器人、各大交易平台、收费代下等）购买获得本软件，说明您已被骗！请立即向平台发起侵权退款维权，并前往官方开源仓库实名举报倒卖黑商！</string>
     <string name="about_contributors_title">贡献者</string>
@@ -295,4 +299,19 @@
     <string name="crash_export">保存全文</string>
     <string name="crash_export_failed">保存失败，原报告已保留</string>
     <string name="floating_overlay_no_messages">暂无新的频道消息或私信</string>
+
+    <!-- 戳人（Poke） -->
+    <string name="poke_user">戳一下</string>
+    <string name="poke_dialog_title">戳一下 %1$s</string>
+    <string name="poke_message_label">附言（可选）</string>
+    <string name="poke_message_placeholder">输入戳人消息，可留空…</string>
+    <string name="poke_message_hint">最多 100 字节（UTF-8），可留空直接发送</string>
+    <string name="poke_message_too_long">超出 100 字节上限</string>
+    <string name="poke_send">戳一下</string>
+    <string name="poke_sent_toast">已戳一下 %1$s</string>
+    <string name="poke_received_title">%1$s 戳了你</string>
+    <string name="poke_received_empty_message">戳了你一下</string>
+    <string name="poke_acknowledge">知道了</string>
+    <string name="poke_back">回戳</string>
+    <string name="poke_dismiss_all">全部关闭 (%1$d)</string>
 </resources>

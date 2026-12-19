@@ -9,9 +9,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.tsdroid.service.TsConnectionService
 import dev.tsdroid.ui.theme.LocalAppearance
 
 internal fun pageEnter(forward: Boolean): EnterTransition =
@@ -25,9 +27,15 @@ internal fun pageExit(forward: Boolean): ExitTransition =
     }
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(openServerRequest: Int = 0) {
     val reduced = LocalAppearance.current.reducedMotion
     val navController = rememberNavController()
+
+    LaunchedEffect(openServerRequest) {
+        if (openServerRequest > 0 && TsConnectionService.instance?.hasActiveConnection() == true) {
+            navController.navigate("server?chat=false") { launchSingleTop = true }
+        }
+    }
 
     // Back to the connection screen. It is deliberately kept on the back stack while a session is
     // running — the session lives in TsConnectionService, not in the server screen — so leaving the

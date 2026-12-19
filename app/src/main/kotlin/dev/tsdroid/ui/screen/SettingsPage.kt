@@ -73,8 +73,8 @@ fun SettingsPage(
     // flash off→on on first composition.
     val enableFloatingWindow by settingsStore.enableFloatingWindow.collectAsStateWithLifecycle(initialValue = true)
     val noiseSuppression by settingsStore.noiseSuppression.collectAsStateWithLifecycle(initialValue = true)
-    // Default matches the store default (enabled) so the switch does not flash off→on.
-    val keepAlive by settingsStore.keepAlive.collectAsStateWithLifecycle(initialValue = true)
+    // Default matches the store default (disabled) so the switch does not flash on→off.
+    val keepAlive by settingsStore.keepAlive.collectAsStateWithLifecycle(initialValue = false)
     val audioGain by settingsStore.audioGain.collectAsStateWithLifecycle(initialValue = 1.0f)
     val micGain by settingsStore.micGain.collectAsStateWithLifecycle(initialValue = 1.0f)
     val micMode by settingsStore.micMode.collectAsStateWithLifecycle(initialValue = MicMode.PTT)

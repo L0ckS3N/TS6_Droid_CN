@@ -2,6 +2,9 @@ package dev.tsdroid.bridge
 
 import android.os.SystemClock
 import android.util.Log
+import dev.tsdroid.data.IncomingPoke
+import dev.tsdroid.data.PokeQueue
+import dev.tsdroid.data.PokeRules
 import dev.tslib.AudioSink
 import dev.tslib.Channel
 import dev.tslib.ChannelGroup
@@ -36,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 data class TsFileEntry(
     val name: String,
@@ -109,6 +113,15 @@ class TsClient {
     // the service subscribes in onCreate before any connection exists.
     private val _chatEvents = MutableSharedFlow<Event>(replay = 64, extraBufferCapacity = 16)
     val chatEvents: SharedFlow<Event> = _chatEvents.asSharedFlow()
+
+    private val nextPokeId = AtomicLong(0L)
+    private val pokeQueueLock = Any()
+    private var pokeQueue = PokeQueue()
+    private val _pendingPokes = MutableStateFlow<List<IncomingPoke>>(emptyList())
+    val pendingPokes: StateFlow<List<IncomingPoke>> = _pendingPokes.asStateFlow()
+
+    private val _pokeEvents = MutableSharedFlow<IncomingPoke>(extraBufferCapacity = 16)
+    val pokeEvents: SharedFlow<IncomingPoke> = _pokeEvents.asSharedFlow()
 
     private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
     val state: StateFlow<Int> = _state.asStateFlow()
@@ -476,6 +489,21 @@ class TsClient {
                 // Force refresh to propagate updated permission_hints
                 refreshState()
             }
+            "poked" -> {
+                Log.d(TAG, "Received poked event: data=${event.data}")
+                val poke = PokeRules.parseIncomingPoke(
+                    event = event,
+                    nextId = nextPokeId.incrementAndGet(),
+                    resolveNickname = { id -> _users.value.find { it.id == id }?.nickname },
+                )
+                if (poke != null) {
+                    synchronized(pokeQueueLock) {
+                        pokeQueue = pokeQueue.enqueue(poke)
+                        _pendingPokes.value = pokeQueue.items
+                    }
+                    _pokeEvents.tryEmit(poke)
+                }
+            }
         }
     }
 
@@ -657,6 +685,35 @@ class TsClient {
     fun sendPrivateMessage(userId: Int, msg: String) {
         launchNativeCommand("sendPrivateMessage") {
             this.sendPrivateMessage(userId, msg)
+        }
+    }
+
+    fun sendPoke(userId: Int, msg: String = "") {
+        val sanitized = PokeRules.truncateToMaxBytes(PokeRules.normalizeMessage(msg))
+        Log.d(TAG, "sendPoke(userId=$userId, bytes=${PokeRules.utf8ByteLength(sanitized)})")
+        launchNativeCommand("sendPoke") {
+            this.sendPoke(userId, sanitized)
+        }
+    }
+
+    fun dismissCurrentPoke() {
+        synchronized(pokeQueueLock) {
+            pokeQueue = pokeQueue.dismissCurrent()
+            _pendingPokes.value = pokeQueue.items
+        }
+    }
+
+    fun dismissPoke(id: Long) {
+        synchronized(pokeQueueLock) {
+            pokeQueue = pokeQueue.dismissById(id)
+            _pendingPokes.value = pokeQueue.items
+        }
+    }
+
+    fun clearPendingPokes() {
+        synchronized(pokeQueueLock) {
+            pokeQueue = pokeQueue.clear()
+            _pendingPokes.value = pokeQueue.items
         }
     }
 

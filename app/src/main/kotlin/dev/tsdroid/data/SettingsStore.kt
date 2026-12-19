@@ -146,12 +146,12 @@ class SettingsStore(private val context: Context) {
     /**
      * Keep a live session alive across a process kill.
      *
-     * On by default, because this is a voice client: swiping the app away and having the call end is
-     * exactly the surprise the setting exists to remove. Turning it off restores the old behaviour
-     * (removing the task disconnects, nothing is ever resumed).
+     * Off by default so swiping the app away from recents cleanly disconnects from the server and
+     * notifies other clients immediately. Users who want background recovery after a ROM kills the
+     * process can opt in from Settings.
      */
     val keepAlive: Flow<Boolean> = context.settingsDataStore.data
-        .map { it[KEY_KEEP_ALIVE] ?: true }
+        .map { it[KEY_KEEP_ALIVE] ?: false }
         .distinctUntilChanged()
 
     suspend fun setKeepAlive(enabled: Boolean) {

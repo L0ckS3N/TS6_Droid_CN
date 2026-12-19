@@ -77,11 +77,13 @@ import dev.tsdroid.ui.component.ChannelPasswordDialog
 import dev.tsdroid.ui.component.ChannelTree
 import dev.tsdroid.ui.component.ChatView
 import dev.tsdroid.ui.component.FileManagerDialog
+import dev.tsdroid.ui.component.IncomingPokeDialog
 import dev.tsdroid.ui.component.ChatWallpaper
 import dev.tsdroid.ui.component.ChatPatternPicker
 import dev.tsdroid.ui.component.ChatComposer
 import dev.tsdroid.data.SettingsStore
 import dev.tsdroid.ui.component.NicknameDialog
+import dev.tsdroid.ui.component.SendPokeDialog
 import dev.tsdroid.ui.component.ServerInfoSheet
 import dev.tsdroid.ui.component.SessionDock
 import dev.tsdroid.ui.component.SessionHeader
@@ -90,6 +92,7 @@ import dev.tsdroid.ui.component.UserPanelSheet
 import dev.tsdroid.ui.component.WhisperListSheet
 import dev.tsdroid.ui.component.WhisperTextSheet
 import dev.tsdroid.ui.component.parseSpacer
+import dev.tsdroid.ui.component.triggerPokeAlert
 import dev.tsdroid.ui.icon.AppIcons
 import dev.tsdroid.ui.theme.LocalAppearance
 import dev.tsdroid.viewmodel.ChatMessage
@@ -145,6 +148,7 @@ fun ServerScreen(
     val channelPermissions by viewModel.currentChannelPermissions.collectAsStateWithLifecycle()
     val reconnectStatus by viewModel.reconnectStatus.collectAsStateWithLifecycle()
     val micStatus by viewModel.micStatus.collectAsStateWithLifecycle()
+    val pendingPokes by viewModel.pendingPokes.collectAsStateWithLifecycle()
 
     var chatOpen by remember { mutableStateOf(openChat) }
     val reduced = LocalAppearance.current.reducedMotion
@@ -192,6 +196,8 @@ fun ServerScreen(
     val awayStatus by viewModel.awayStatus.collectAsStateWithLifecycle()
     val awayMessage by viewModel.awayMessage.collectAsStateWithLifecycle()
     var awaySheetOpen by remember { mutableStateOf(false) }
+    // Target user (clientId to nickname) for the outgoing poke dialog.
+    var pokeTarget by remember { mutableStateOf<Pair<Int, String>?>(null) }
 
 
     val context = LocalContext.current
@@ -226,7 +232,10 @@ fun ServerScreen(
 
     DisposableEffect(Unit) {
         viewModel.bindToService()
-        onDispose {}
+        viewModel.setServerScreenVisible(true)
+        onDispose {
+            viewModel.setServerScreenVisible(false)
+        }
     }
     // Leave this screen — home button or a session that ended on its own. Going home never drops the
     // connection; only the disconnect button above does that.
@@ -644,6 +653,13 @@ fun ServerScreen(
             }
             userPanelUserId = null
         },
+        onPoke = {
+            val target = panelUser
+            userPanelUserId = null
+            if (target != null) {
+                pokeTarget = target.id to target.nickname
+            }
+        },
         onDismiss = { userPanelUserId = null },
         isWhisperTarget = panelUser?.let {
             viewModel.whisperTargets.hasClient(PrivateConversations.keyFor(it.uid, it.id))
@@ -672,6 +688,83 @@ fun ServerScreen(
             message = awayMessage,
             onSave = viewModel::setAwayStatus,
             onDismiss = { awaySheetOpen = false },
+        )
+    }
+
+    // Outgoing poke input dialog.
+    pokeTarget?.let { (targetId, targetName) ->
+        SendPokeDialog(
+            targetNickname = targetName,
+            onConfirm = { message ->
+                if (viewModel.sendPoke(targetId, message)) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.poke_sent_toast, targetName),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            onDismiss = { pokeTarget = null },
+        )
+    }
+
+    // Play a short vibration + tone only when a fresh poke arrives while ServerScreen is open
+    // (avoiding a duplicate buzz for older pokes already alerted via background notification).
+    val latestPoke = pendingPokes.lastOrNull()
+    var lastAlertedPokeId by remember { mutableStateOf(latestPoke?.id) }
+    LaunchedEffect(latestPoke?.id) {
+        val incoming = latestPoke ?: return@LaunchedEffect
+        if (incoming.id != lastAlertedPokeId) {
+            lastAlertedPokeId = incoming.id
+            if (System.currentTimeMillis() - incoming.timestamp < 3_000L) {
+                triggerPokeAlert(context)
+            }
+        }
+    }
+
+    // Incoming poke alert queue. Deferred while another modal glass overlay occupies the single
+    // GlassOverlayHost slot so two overlays never fight over the host.
+    val hasOtherGlassOverlay = showServerInfo ||
+        choosePattern ||
+        pickingPeer ||
+        whisperSheetOpen ||
+        textRecipients != null ||
+        nicknameDialogOpen ||
+        channelPasswordTarget != null ||
+        panelUser != null ||
+        awaySheetOpen ||
+        pokeTarget != null
+
+    val currentPoke = pendingPokes.firstOrNull()
+    if (currentPoke != null && !hasOtherGlassOverlay) {
+        val pokerUser = users.find { it.id == currentPoke.pokerId }
+        val senderName = currentPoke.pokerName.ifBlank {
+            pokerUser?.nickname?.takeIf { it.isNotBlank() }
+                ?: if (currentPoke.pokerId > 0) stringResource(R.string.user_fallback, currentPoke.pokerId)
+                else stringResource(R.string.unknown_sender)
+        }
+        val canInteractWithPoker = pokerUser != null && pokerUser.id != viewModel.myClientId
+        IncomingPokeDialog(
+            poke = currentPoke,
+            senderName = senderName,
+            totalPending = pendingPokes.size,
+            canPokeBack = canInteractWithPoker,
+            canPrivateMessage = canInteractWithPoker,
+            onDismiss = { viewModel.dismissCurrentPoke() },
+            onDismissAll = { viewModel.dismissAllPokes() },
+            onPokeBack = {
+                viewModel.dismissCurrentPoke()
+                if (pokerUser != null) {
+                    pokeTarget = pokerUser.id to pokerUser.nickname
+                }
+            },
+            onPrivateMessage = {
+                viewModel.dismissCurrentPoke()
+                if (pokerUser != null) {
+                    pmTargetUid = PrivateConversations.keyFor(pokerUser.uid, pokerUser.id)
+                    selectChat(1)
+                }
+            },
         )
     }
 

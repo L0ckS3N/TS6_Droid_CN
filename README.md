@@ -1,8 +1,8 @@
-# TS6 Droid 简中版
+# TS6 Droid 简中版（L0ckS3N 三改衍生版）
 
-一款轻量的 Android 端 TeamSpeak 3 / 6 客户端。加入语音频道，和队友群聊、私信或按住密聊，切到游戏后也能用悬浮窗控制麦克风。基于 [flamme-demon/TS6_Droid](https://github.com/flamme-demon/TS6_Droid) 汉化并持续改进。
+一款轻量的 Android 端 TeamSpeak 3 / 6 客户端。加入语音频道，和队友群聊、私信、按住密聊或互相戳一下，切到游戏后也能用悬浮窗控制麦克风。本仓库为 [L0ckS3N/TS6_Droid_CN](https://github.com/L0ckS3N/TS6_Droid_CN) 维护的三改版本，基于 [YUAXI/TS6_Droid_CN](https://github.com/YUAXI/TS6_Droid_CN)（汉化与二开）及 [flamme-demon/TS6_Droid](https://github.com/flamme-demon/TS6_Droid)（原作者 Grégory D）持续改进。
 
-**[下载最新 APK](https://github.com/YUAXI/TS6_Droid_CN/releases/latest)** · Android 10 及以上 · arm64-v8a · [更新日志](#更新日志)
+**[下载最新 APK](https://github.com/L0ckS3N/TS6_Droid_CN/releases/latest)** · Android 10 及以上 · arm64-v8a · [更新日志](#更新日志) · [提交 Issue](https://github.com/L0ckS3N/TS6_Droid_CN/issues/new)
 
 ## 交流与反馈
 
@@ -11,13 +11,11 @@
 <td width="210" align="center"><a href="img/qq-group.jpg"><img src="img/qq-group.jpg" width="185" alt="TeamSpeak 移动端 QQ 群二维码"></a></td>
 <td valign="middle">
 
-**TeamSpeak 移动端**
+**上游交流群：TeamSpeak 移动端**
 
-QQ群号 **1140408674**
+QQ群号 **1140408674**（由上游汉化版 `YUAXI/TS6_Droid_CN` 维护）
 
-用 QQ 扫码或搜索群号加入，交流使用技巧、反馈问题。点击二维码可查看原图。
-
-也可以 [提交 Issue](https://github.com/YUAXI/TS6_Droid_CN/issues/new)。请附上应用版本、手机型号、Android 版本和复现步骤，截图前请遮挡服务器地址和个人信息。
+与本三改衍生版相关的问题、功能建议或 Bug，请优先在本仓库 [提交 Issue](https://github.com/L0ckS3N/TS6_Droid_CN/issues/new)（避免给上游造成困扰）。反馈时请附上应用版本、手机型号、Android 版本和复现步骤，截图前请遮挡服务器地址和个人信息。
 
 </td>
 </tr>
@@ -27,6 +25,8 @@ QQ群号 **1140408674**
 
 | 功能 | 使用方式 |
 | --- | --- |
+| 域名解析与端口直连 | 支持安卓原生 DNS SRV（`_ts3._udp`）与 TSDNS 自动解析；也可勾选「指定端口（可选）」跳过解析直连目标端口。 |
+| 双向戳人（Poke） | 成员面板点击「戳一下」发送可选附言（UTF-8 100 字节实时计数）；被戳时前台弹窗排队提醒（支持回戳 / 私信），后台推送高优先级系统通知。 |
 | 频道语音 | 按住说话、语音激活或开放麦克风。可调输入与输出增益、语音阈值和成员音量。 |
 | 密聊 | 选择单人、多人、频道或服务器组，按住密聊键定向发言。 |
 | 群聊与私信 | 跟手滑动切换会话，支持复制、引用、图片、视频封面及网页摘要。 |
@@ -34,9 +34,17 @@ QQ群号 **1140408674**
 | 后台悬浮窗 | 查看发言人、消息和频道成员，切换频道或控制麦克风及耳机。 |
 | 收藏与外观 | 六款服务器图标、五套聊天涂鸦、深浅主题和减少动态效果选项。 |
 | 文件与身份 | 管理频道文件，支持上传、下载、分享及身份文件导入导出。 |
-| 连接与更新 | 支持断线重连、可选的会话恢复、应用内更新和诊断日志。 |
+| 连接与更新 | 支持断线重连、可选的后台会话恢复（默认关闭，可在设置开启）、应用内更新和诊断日志。 |
 
-## 亮色界面
+## 三改新增功能预览
+
+以下为真机深色模式实拍截图，点击可查看原图。
+
+| 可选端口直连 | 成员面板「戳一下」 | 主动戳人弹窗 | 收到被戳弹窗 |
+| :---: | :---: | :---: | :---: |
+| [![可选端口直连](img/v2.2.2/manual-port.jpg)](img/v2.2.2/manual-port.jpg) | [![成员面板戳一下](img/v2.2.2/user-panel-poke.jpg)](img/v2.2.2/user-panel-poke.jpg) | [![主动戳人弹窗](img/v2.2.2/send-poke.jpg)](img/v2.2.2/send-poke.jpg) | [![收到被戳弹窗](img/v2.2.2/receive-poke.jpg)](img/v2.2.2/receive-poke.jpg) |
+
+## 亮色界面（上游 v2.2.0 基准界面）
 
 以下截图使用示例数据，点击可查看原图。
 
@@ -115,13 +123,25 @@ keytool -genkey -v -keystore release.keystore -alias ts6droid -keyalg RSA -keysi
 
 ## 贡献者
 
-感谢所有为本项目做出贡献的开发者！
+感谢原作者 [Grégory D](https://github.com/flamme-demon/TS6_Droid)、上游汉化与二开作者 [yuaxi](https://github.com/YUAXI/TS6_Droid_CN) 以及所有为本项目做出贡献的开发者！
 
-<a href="https://github.com/YUAXI/TS6_Droid_CN/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=YUAXI/TS6_Droid_CN&v=20260729" />
+<a href="https://github.com/L0ckS3N/TS6_Droid_CN/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=L0ckS3N/TS6_Droid_CN" />
 </a>
 
 ## 更新日志
+
+### v2.2.2-Han（2026-12-20）
+
+- **新增双向戳人（Poke）**：成员面板（非本人）新增「戳一下」按钮与附言弹窗（UTF-8 100 字节上限实时计数、可留空发送）；被戳时前台队列弹窗提醒（支持回戳 / 私信 / 全部关闭，附带尊重静音模式的短震动与提示音），应用在后台或离开发言页时发送高优先级系统通知，点击直达会话页。
+- **后台保活默认关闭**：将「被系统回收后自动恢复」默认调整为关闭，仍可在设置中按需开启。
+- **关于软件与 README 更新**：按 GNU GPLv3 规范更新三改衍生版说明、仓库链接与功能截图预览，完整保留原作者与上游署名及防骗提示。
+
+### v2.2.1-Han（2026-12-19）
+
+- **安卓原生 DNS SRV / TSDNS 自动解析**：通过 Android `DnsResolver.rawQuery`（辅以 DoH / TSDNS / 系统 DNS 回退）解析 `_ts3._udp` SRV 记录与域名，解决底层 Rust `tslib` 在安卓环境缺少 `/etc/resolv.conf` 导致的 SRV 域名连接失败问题。
+- **可选端口直连**：手动连接与书签编辑新增「指定端口（可选）」复选框，勾选时跳过 SRV/TSDNS 直连指定端口，不勾选时自动解析。
+- 仅打包 64 位 `arm64-v8a` Release 正式包，应用内更新源切换至 `L0ckS3N/TS6_Droid_CN`。
 
 ### v2.2.0-Han（2026-12-15）
 
