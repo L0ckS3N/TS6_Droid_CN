@@ -44,7 +44,7 @@ fun NicknameDialog(
         title = stringResource(R.string.self_change_nickname),
         body = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
+                AppTextField(
                     value = text,
                     // Cap the length here instead of letting the server truncate a
                     // name the user cannot see past the edge of the field.
@@ -53,10 +53,6 @@ fun NicknameDialog(
                     singleLine = true,
                     isError = tooShort,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.26f),
-                        focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
-                    ),
                 )
                 Text(
                     text = if (tooShort) {
@@ -72,12 +68,12 @@ fun NicknameDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AppTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },
         confirmButton = {
-            TextButton(
+            AppTextButton(
                 onClick = {
                     onConfirm(normalized)
                     onDismiss()

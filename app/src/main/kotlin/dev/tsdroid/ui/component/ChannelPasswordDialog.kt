@@ -39,7 +39,7 @@ fun ChannelPasswordDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.channel_password_title, channelName),
         body = {
-            OutlinedTextField(
+            AppTextField(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text(stringResource(R.string.channel_password_label)) },
@@ -48,19 +48,15 @@ fun ChannelPasswordDialog(
                 // the user needs to proof-read on screen.
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.26f),
-                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
-                ),
             )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AppTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },
         confirmButton = {
-            TextButton(
+            AppTextButton(
                 onClick = { onConfirm(password) },
                 enabled = password.isNotEmpty(),
             ) {

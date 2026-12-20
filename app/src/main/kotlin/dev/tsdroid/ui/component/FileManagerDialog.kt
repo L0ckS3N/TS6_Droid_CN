@@ -179,6 +179,7 @@ fun FileManagerDialog(
         shape = RoundedCornerShape(0.dp),
         elevation = 0.dp,
         contentPadding = PaddingValues(0.dp),
+        role = PanelRole.FullScreen,
     ) { contentColor ->
         CompositionLocalProvider(LocalContentColor provides contentColor) {
             Column(
@@ -194,7 +195,7 @@ fun FileManagerDialog(
                     iconColor = LocalContentColor.current,
                     navigationIcon = {
                         if (currentPath != "/") {
-                            IconButton(onClick = onNavigateUp) {
+                            AppIconButton(onClick = onNavigateUp) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = null,
@@ -204,19 +205,19 @@ fun FileManagerDialog(
                     },
                     actions = {
                         if (canCreateDir) {
-                            IconButton(onClick = { showNewFolderDialog = true }) {
+                            AppIconButton(onClick = { showNewFolderDialog = true }) {
                                 Icon(Icons.Default.CreateNewFolder, contentDescription = stringResource(R.string.new_folder))
                             }
                         }
-                        IconButton(onClick = onRefresh) {
+                        AppIconButton(onClick = onRefresh) {
                             Icon(AppIcons.Retry, contentDescription = stringResource(R.string.refresh))
                         }
                         if (canUpload) {
-                            IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
+                            AppIconButton(onClick = { filePickerLauncher.launch("*/*") }) {
                                 Icon(AppIcons.Upload, contentDescription = stringResource(R.string.upload))
                             }
                         }
-                        IconButton(onClick = onDismiss) {
+                        AppIconButton(onClick = onDismiss) {
                             Icon(AppIcons.Close, contentDescription = stringResource(R.string.close))
                         }
                     },
@@ -292,6 +293,7 @@ fun FileManagerDialog(
                 shape = RoundedCornerShape(18.dp),
                 elevation = 6.dp,
                 contentPadding = PaddingValues(vertical = 4.dp),
+                role = PanelRole.Menu,
             ) {
                 Column {
                     if (entry.isFile && canDownload) {
@@ -367,15 +369,18 @@ fun FileManagerDialog(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
+                AppTextButton(onClick = { deleteTarget = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    onDelete(name)
-                    deleteTarget = null
-                }) {
+                AppTextButton(
+                    onClick = {
+                        onDelete(name)
+                        deleteTarget = null
+                    },
+                    destructive = true,
+                ) {
                     Text(stringResource(R.string.delete_file), color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -457,7 +462,7 @@ private fun ShareTargetDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AppTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -529,8 +534,9 @@ private fun FileEntryRow(
 
         var anchorRight by remember { mutableFloatStateOf(0f) }
         var anchorBottom by remember { mutableFloatStateOf(0f) }
-        IconButton(
+        AppIconButton(
             onClick = { onOpenMenu(anchorRight, anchorBottom) },
+            size = 36.dp,
             modifier = Modifier.onGloballyPositioned { coordinates ->
                 val position = coordinates.positionInRoot()
                 anchorRight = position.x + coordinates.size.width
@@ -561,25 +567,21 @@ private fun InputDialog(
         onDismissRequest = onDismiss,
         title = title,
         body = {
-            OutlinedTextField(
+            AppTextField(
                 value = text,
                 onValueChange = { text = it },
                 label = { Text(label) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.26f),
-                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
-                ),
             )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AppTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },
         confirmButton = {
-            TextButton(
+            AppTextButton(
                 onClick = { onConfirm(text) },
                 enabled = text.isNotBlank(),
             ) {

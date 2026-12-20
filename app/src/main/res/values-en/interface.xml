@@ -23,6 +23,17 @@
     <string name="target_busy">Release the whisper button before editing</string>
     <string name="voice_only">Voice only</string>
     <string name="app_theme">Appearance and motion</string>
+    <string name="ui_style_title">Interface style</string>
+    <string name="ui_style_original">Original</string>
+    <string name="ui_style_material3">Material 3</string>
+    <string name="ui_style_neumorphism">Neumorphism</string>
+    <string name="ui_style_original_desc">Floating liquid glass dock and soft gradients — the classic TS6 Droid look</string>
+    <string name="ui_style_material3_desc">Google Material Design 3 tonal surfaces, docked navigation bar, FAB and dynamic color</string>
+    <string name="ui_style_neumorphism_desc">Modern soft-UI dual shadows, tactile concave press feedback and adjustable relief depth</string>
+    <string name="theme_dynamic_color">Dynamic color (Material You)</string>
+    <string name="theme_dynamic_color_hint">Automatically derive palette from system wallpaper</string>
+    <string name="theme_m3_outlined">Outlined cards</string>
+    <string name="theme_neu_depth">Relief depth</string>
     <string name="theme_mode">Display mode</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>

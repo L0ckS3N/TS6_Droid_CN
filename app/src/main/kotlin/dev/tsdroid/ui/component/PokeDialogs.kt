@@ -51,7 +51,7 @@ fun SendPokeDialog(
         title = stringResource(R.string.poke_dialog_title, targetNickname),
         body = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
+                AppTextField(
                     value = text,
                     onValueChange = { raw ->
                         text = raw.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
@@ -61,10 +61,6 @@ fun SendPokeDialog(
                     maxLines = 3,
                     isError = tooLong,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.26f),
-                        focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
-                    ),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -91,12 +87,12 @@ fun SendPokeDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AppTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },
         confirmButton = {
-            TextButton(
+            AppTextButton(
                 onClick = {
                     onConfirm(normalized)
                     onDismiss()
@@ -158,7 +154,7 @@ fun IncomingPokeDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (totalPending > 1) {
-                        TextButton(onClick = onDismissAll) {
+                        AppTextButton(onClick = onDismissAll) {
                             Text(stringResource(R.string.poke_dismiss_all, totalPending))
                         }
                     }
@@ -167,18 +163,18 @@ fun IncomingPokeDialog(
         },
         dismissButton = {
             if (canPrivateMessage) {
-                TextButton(onClick = onPrivateMessage) {
+                AppTextButton(onClick = onPrivateMessage) {
                     Text(stringResource(R.string.tab_private))
                 }
             }
             if (canPokeBack) {
-                TextButton(onClick = onPokeBack) {
+                AppTextButton(onClick = onPokeBack) {
                     Text(stringResource(R.string.poke_back))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            AppTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.poke_acknowledge))
             }
         },

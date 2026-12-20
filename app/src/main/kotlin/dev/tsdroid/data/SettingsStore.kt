@@ -43,18 +43,33 @@ enum class ChatPattern {
     }
 }
 
+enum class UiStyle {
+    ORIGINAL,
+    MATERIAL3,
+    NEUMORPHISM;
+
+    companion object {
+        fun fromSetting(key: String?) = entries.firstOrNull { it.name == key } ?: ORIGINAL
+    }
+}
+
 data class Appearance(
+    val style: UiStyle = UiStyle.ORIGINAL,
     val mode: Int = 0,
     val accent: Int = 0,
     val radius: Int = 23,
     val liquid: Boolean = true,
     val reducedMotion: Boolean = false,
     val gradient: Boolean = true,
+    val dynamicColor: Boolean = true,
+    val m3OutlinedCards: Boolean = false,
+    val neuDepth: Int = 55,
     val overlayOpacity: Int = 95,
     val startCollapsed: Boolean = true,
     val chatPattern: ChatPattern = ChatPattern.BREEZE,
 )
 
+private val styleKey = stringPreferencesKey("theme_style")
 private val modeKey = intPreferencesKey("theme_mode")
 private val accentKey = intPreferencesKey("theme_accent")
 private val radiusKey = intPreferencesKey("theme_radius")
@@ -62,18 +77,25 @@ private val glassKey = booleanPreferencesKey("theme_liquid")
 private val reducedKey = booleanPreferencesKey("theme_reduced")
 private val patternKey = stringPreferencesKey("chat_pattern")
 private val gradientKey = booleanPreferencesKey("theme_gradient")
+private val dynamicColorKey = booleanPreferencesKey("theme_dynamic_color")
+private val m3OutlinedKey = booleanPreferencesKey("theme_m3_outlined")
+private val neuDepthKey = intPreferencesKey("theme_neu_depth")
 private val opacityKey = intPreferencesKey("overlay_opacity")
 private val collapsedKey = booleanPreferencesKey("overlay_collapsed")
 
 class SettingsStore(private val context: Context) {
     val appearance = context.settingsDataStore.data.map { p ->
         Appearance(
+            style = UiStyle.fromSetting(p[styleKey]),
             mode = (p[modeKey] ?: 0).coerceIn(0, 2),
             accent = (p[accentKey] ?: 0).coerceIn(0, 3),
             radius = (p[radiusKey] ?: 23).coerceIn(12, 30),
             liquid = p[glassKey] ?: true,
             reducedMotion = p[reducedKey] ?: false,
             gradient = p[gradientKey] ?: true,
+            dynamicColor = p[dynamicColorKey] ?: true,
+            m3OutlinedCards = p[m3OutlinedKey] ?: false,
+            neuDepth = (p[neuDepthKey] ?: 55).coerceIn(25, 100),
             chatPattern = ChatPattern.fromSetting(p[patternKey]),
             overlayOpacity = (p[opacityKey] ?: 95).coerceIn(45, 100),
             startCollapsed = p[collapsedKey] ?: true,
@@ -82,12 +104,16 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setAppearance(value: Appearance) {
         context.settingsDataStore.edit { p ->
+            p[styleKey] = value.style.name
             p[modeKey] = value.mode
             p[accentKey] = value.accent
             p[radiusKey] = value.radius
             p[glassKey] = value.liquid
             p[reducedKey] = value.reducedMotion
             p[gradientKey] = value.gradient
+            p[dynamicColorKey] = value.dynamicColor
+            p[m3OutlinedKey] = value.m3OutlinedCards
+            p[neuDepthKey] = value.neuDepth.coerceIn(25, 100)
             p[patternKey] = value.chatPattern.name
             p[opacityKey] = value.overlayOpacity
             p[collapsedKey] = value.startCollapsed

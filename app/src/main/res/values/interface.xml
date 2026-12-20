@@ -23,6 +23,17 @@
     <string name="target_busy">Relâchez le bouton avant de modifier la liste</string>
     <string name="voice_only">Voix uniquement</string>
     <string name="app_theme">Apparence et animations</string>
+    <string name="ui_style_title">Style d\'interface</string>
+    <string name="ui_style_original">Original</string>
+    <string name="ui_style_material3">Material 3</string>
+    <string name="ui_style_neumorphism">Néomorphisme</string>
+    <string name="ui_style_original_desc">Barre flottante en verre liquide et dégradés doux, le style classique</string>
+    <string name="ui_style_material3_desc">Surfaces tonales Google Material Design 3, barre ancrée, bouton FAB et couleurs dynamiques</string>
+    <string name="ui_style_neumorphism_desc">Relief doux à doubles ombres, retour tactile creusé et profondeur réglable</string>
+    <string name="theme_dynamic_color">Couleurs dynamiques (Material You)</string>
+    <string name="theme_dynamic_color_hint">Extrait automatiquement la palette depuis le fond d\'écran</string>
+    <string name="theme_m3_outlined">Cartes avec bordure</string>
+    <string name="theme_neu_depth">Profondeur du relief</string>
     <string name="theme_mode">Affichage</string>
     <string name="theme_system">Système</string>
     <string name="theme_light">Clair</string>

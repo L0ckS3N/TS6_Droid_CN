@@ -1,7 +1,12 @@
 package dev.tsdroid.ui.component
 
 import androidx.compose.animation.core.tween
+import dev.tsdroid.data.UiStyle
 import dev.tsdroid.ui.theme.LocalAppearance
+import dev.tsdroid.ui.theme.LocalNeuPalette
+import dev.tsdroid.ui.theme.LocalUiStyle
+import dev.tsdroid.ui.theme.NeuSurfaceStyle
+import dev.tsdroid.ui.theme.neuSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,6 +98,8 @@ fun ChatView(
     }
 
     val reduced = LocalAppearance.current.reducedMotion
+    val uiStyle = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val dateFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
@@ -101,17 +108,41 @@ fun ChatView(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(8.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        contentPadding = PaddingValues(if (uiStyle == UiStyle.NEUMORPHISM) 12.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (uiStyle == UiStyle.NEUMORPHISM) 10.dp else 7.dp),
         reverseLayout = true,
     ) {
         itemsIndexed(displayMessages, key = { _, message -> message.timestamp }) { index, message ->
             val date = day(message)
             if (displayMessages.getOrNull(index + 1)?.let { day(it) } != date) {
+                val datePillMod = when {
+                    uiStyle == UiStyle.NEUMORPHISM && neu != null -> {
+                        Modifier
+                            .neuSurface(neu, CircleShape, NeuSurfaceStyle.Inset, elevation = 3.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    }
+                    uiStyle == UiStyle.MATERIAL3 -> {
+                        Modifier
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    }
+                    else -> {
+                        Modifier
+                            .background(Color(0x990F3147), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                    }
+                }
+                val dateInk = when (uiStyle) {
+                    UiStyle.ORIGINAL -> Color.White
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
-                    Text(if (date == today) stringResource(R.string.chat_today) else date.format(dateFormat),
-                        Modifier.background(Color(0x990F3147), CircleShape).padding(horizontal = 12.dp, vertical = 3.dp),
-                        color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        if (date == today) stringResource(R.string.chat_today) else date.format(dateFormat),
+                        datePillMod,
+                        color = dateInk,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
             MessageBubble(

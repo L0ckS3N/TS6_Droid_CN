@@ -23,6 +23,17 @@
     <string name="target_busy">请松开密聊键再编辑列表</string>
     <string name="voice_only">仅语音</string>
     <string name="app_theme">外观与动效</string>
+    <string name="ui_style_title">界面风格</string>
+    <string name="ui_style_original">原版</string>
+    <string name="ui_style_material3">Material 3</string>
+    <string name="ui_style_neumorphism">新拟物</string>
+    <string name="ui_style_original_desc">液态玻璃悬浮胶囊与柔和渐变背景，保留经典交互手感</string>
+    <string name="ui_style_material3_desc">Google Material Design 3 色调层级、停靠底栏、悬浮按钮与动态取色</string>
+    <string name="ui_style_neumorphism_desc">现代柔和浮雕双阴影、物理按压凹陷质感与可调立体深度</string>
+    <string name="theme_dynamic_color">动态取色（Material You）</string>
+    <string name="theme_dynamic_color_hint">自动从系统壁纸提取配色方案</string>
+    <string name="theme_m3_outlined">描边卡片风格</string>
+    <string name="theme_neu_depth">拟物立体深度</string>
     <string name="theme_mode">显示模式</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>

@@ -90,7 +90,7 @@ fun UserPanelSheet(
             )
             if (isSelf) {
                 if (onChangeAvatar != null) {
-                    TextButton(onClick = onChangeAvatar, enabled = !avatarBusy && !user.uid.isNullOrBlank()) {
+                    AppTextButton(onClick = onChangeAvatar, enabled = !avatarBusy && !user.uid.isNullOrBlank()) {
                         Text(stringResource(if (avatarBusy) R.string.avatar_pending else R.string.avatar_change))
                     }
                 }
@@ -195,18 +195,19 @@ fun UserPanelSheet(
         }
 
         if (isSelf) {
-            // Renaming is a self action (clientupdate on our own client), so it
-            // belongs here rather than on someone else's panel.
-            if (onChangeNickname != null) {
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = onChangeNickname) {
-                    Text(stringResource(R.string.self_change_nickname))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (onChangeNickname != null) {
+                    AppTextButton(onClick = onChangeNickname) {
+                        Text(stringResource(R.string.self_change_nickname))
+                    }
                 }
-            }
-            // Same reasoning for the status: only your own client can set it.
-            if (onChangeStatus != null) {
-                TextButton(onClick = onChangeStatus) {
-                    Text(stringResource(R.string.away_status_change))
+                if (onChangeStatus != null) {
+                    AppTextButton(onClick = onChangeStatus) {
+                        Text(stringResource(R.string.away_status_change))
+                    }
                 }
             }
             return@GlassBottomSheet
@@ -235,7 +236,7 @@ fun UserPanelSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            Switch(checked = isMuted, onCheckedChange = { onToggleMute() })
+            AppSwitch(checked = isMuted, onCheckedChange = { onToggleMute() })
         }
 
         // 密聊 switch: the panel doorway next to the inline button on the row,
@@ -250,19 +251,19 @@ fun UserPanelSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(checked = isWhisperTarget, onCheckedChange = { onToggleWhisper() })
+                AppSwitch(checked = isWhisperTarget, onCheckedChange = { onToggleWhisper() })
             }
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            TextButton(onClick = onPrivateMessage) {
+            AppTextButton(onClick = onPrivateMessage) {
                 Text(stringResource(R.string.private_message))
             }
             if (onPoke != null) {
-                TextButton(onClick = onPoke) {
+                AppTextButton(onClick = onPoke) {
                     Text(stringResource(R.string.poke_user))
                 }
             }
@@ -333,7 +334,7 @@ private fun VolumeSlider(
             text = stringResource(R.string.user_volume) + " " + formatDb(db, defaultLabel),
             style = MaterialTheme.typography.bodyMedium,
         )
-        Slider(
+        AppSlider(
             value = db,
             onValueChange = {
                 db = it
@@ -343,11 +344,14 @@ private fun VolumeSlider(
             valueRange = -30f..15f,
             steps = 44,
         )
-        TextButton(onClick = {
-            db = 0f
-            onVolumeChange(0f)
-            onVolumeCommit(0f)
-        }) {
+        AppTextButton(
+            onClick = {
+                db = 0f
+                onVolumeChange(0f)
+                onVolumeCommit(0f)
+            },
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
             Text(stringResource(R.string.volume_reset))
         }
     }

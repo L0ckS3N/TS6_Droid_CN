@@ -5,7 +5,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import dev.tsdroid.data.UiStyle
 import dev.tsdroid.ui.theme.LocalAppearance
+import dev.tsdroid.ui.theme.LocalNeuPalette
+import dev.tsdroid.ui.theme.LocalUiStyle
+import dev.tsdroid.ui.theme.NeuSurfaceStyle
+import dev.tsdroid.ui.theme.neuSurface
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -167,12 +172,19 @@ private fun GlassDialogPanel(
     val entrance = rememberEntrance()
     BackHandler(enabled = true) { onDismissRequest() }
 
+    val style = LocalUiStyle.current
+    val scrimAlpha = when (style) {
+        UiStyle.MATERIAL3 -> 0.32f
+        UiStyle.NEUMORPHISM -> 0.36f
+        UiStyle.ORIGINAL -> 0.42f
+    }
+
     Box(modifier = modifier.fillMaxSize().zIndex(zIndex)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = entrance.value }
-                .background(Color.Black.copy(alpha = 0.42f))
+                .background(Color.Black.copy(alpha = scrimAlpha))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -192,6 +204,7 @@ private fun GlassDialogPanel(
             shape = shape,
             elevation = 10.dp,
             contentPadding = PaddingValues(0.dp),
+            role = PanelRole.Dialog,
         ) { contentColor ->
             CompositionLocalProvider(LocalContentColor provides contentColor) {
                 Column(modifier = Modifier.padding(24.dp)) {
@@ -200,8 +213,9 @@ private fun GlassDialogPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.End,
+                            .padding(top = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         dismissButton?.invoke()
                         confirmButton()
@@ -249,12 +263,20 @@ private fun GlassBottomSheetPanel(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val dismissThresholdPx = with(LocalDensity.current) { 96.dp.toPx() }
 
+    val style = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
+    val scrimAlpha = when (style) {
+        UiStyle.MATERIAL3 -> 0.32f
+        UiStyle.NEUMORPHISM -> 0.36f
+        UiStyle.ORIGINAL -> 0.42f
+    }
+
     Box(modifier = modifier.fillMaxSize().zIndex(zIndex)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = entrance.value }
-                .background(Color.Black.copy(alpha = 0.42f))
+                .background(Color.Black.copy(alpha = scrimAlpha))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -291,6 +313,7 @@ private fun GlassBottomSheetPanel(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             elevation = 10.dp,
             contentPadding = PaddingValues(0.dp),
+            role = PanelRole.Sheet,
         ) { contentColor ->
             CompositionLocalProvider(LocalContentColor provides contentColor) {
                 Column(
@@ -309,9 +332,16 @@ private fun GlassBottomSheetPanel(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .padding(bottom = 12.dp)
-                            .size(width = 32.dp, height = 4.dp)
-                            .clip(CircleShape)
-                            .background(LocalContentColor.current.copy(alpha = 0.28f)),
+                            .size(width = 36.dp, height = 5.dp)
+                            .then(
+                                if (style == UiStyle.NEUMORPHISM && neu != null) {
+                                    Modifier.neuSurface(neu, CircleShape, NeuSurfaceStyle.Inset, elevation = 2.dp)
+                                } else {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(LocalContentColor.current.copy(alpha = 0.28f))
+                                }
+                            ),
                     )
                     body()
                 }

@@ -59,13 +59,13 @@ fun WhisperListSheet(
     GlassBottomSheet(onDismissRequest = onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.whisper_edit), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(enabled = draft.isNotEmpty, onClick = { draft = WhisperTargets() }) {
+            AppTextButton(enabled = draft.isNotEmpty, onClick = { draft = WhisperTargets() }) {
                 Text(stringResource(R.string.whisper_clear_list))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             sections.forEachIndexed { i, label ->
-                FilterChip(
+                AppFilterChip(
                     selected = i == section,
                     onClick = { section = i },
                     modifier = Modifier.weight(1f),
@@ -106,11 +106,15 @@ fun WhisperListSheet(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(stringResource(R.string.target_count, draft.size, WhisperRouting.MAX_TARGETS),
                 Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-            Button(onClick = { onApply(draft) }) { Text(stringResource(R.string.save)) }
+            AppTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            AppPrimaryButton(onClick = { onApply(draft) }) { Text(stringResource(R.string.save)) }
         }
     }
 }
@@ -131,11 +135,15 @@ fun WhisperTextSheet(
                 items(recipients) { (_, name) -> Text(name, color = MaterialTheme.colorScheme.primary) }
             }
             Text(stringResource(R.string.whisper_text_note), style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), maxLines = 3)
+            AppTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), maxLines = 3)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-            Button(onClick = { onSend(text) }, enabled = text.isNotBlank() && recipients.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            AppPrimaryButton(onClick = { onSend(text) }, enabled = text.isNotBlank() && recipients.isNotEmpty()) {
                 Text(stringResource(R.string.send))
             }
         }
@@ -157,7 +165,7 @@ private fun CheckRow(
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onClick() }, enabled = enabled)
+        AppCheckbox(checked = checked, onCheckedChange = { onClick() }, enabled = enabled)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

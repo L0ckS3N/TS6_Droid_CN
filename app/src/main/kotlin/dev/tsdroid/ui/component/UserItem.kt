@@ -127,33 +127,35 @@ fun UserItem(
             // Inline whisper toggle. Whispering to yourself is meaningless, so
             // the own row never shows it.
             if (onToggleWhisper != null && !isSelf) {
-                IconButton(
+                AppIconButton(
                     onClick = onToggleWhisper,
-                    modifier = Modifier.size(44.dp),
+                    active = isWhisperTarget,
+                    size = 34.dp,
                 ) {
                     Icon(
                         if (isWhisperTarget) AppIcons.SelectedPerson else AppIcons.AddPerson,
                         contentDescription = stringResource(
                             if (isWhisperTarget) R.string.whisper_remove_target else R.string.whisper_add_target,
                         ),
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                         tint = if (isWhisperTarget) MaterialTheme.colorScheme.tertiary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                     )
                 }
             }
 
             // Inline mute toggle button instead of long press menu
             if (onToggleMute != null && !isSelf) {
-                IconButton(
+                AppIconButton(
                     onClick = onToggleMute,
-                    modifier = Modifier.size(44.dp)
+                    active = isLocallyMuted,
+                    size = 34.dp,
                 ) {
                     Icon(
                         AppIcons.SpeakerOff,
                         contentDescription = stringResource(if (isLocallyMuted) R.string.unmute_user else R.string.mute_user),
                         modifier = Modifier.size(16.dp),
-                        tint = if (isLocallyMuted) Color(0xFFFF9800) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        tint = if (isLocallyMuted) Color(0xFFFF9800) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                     )
                 }
             } else if (isLocallyMuted) {

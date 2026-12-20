@@ -57,11 +57,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -80,9 +82,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tsdroid.data.UiStyle
 import dev.tsdroid.han.R
 import dev.tsdroid.ui.icon.AppIcons
 import dev.tsdroid.ui.theme.LocalAppearance
+import dev.tsdroid.ui.theme.LocalNeuPalette
+import dev.tsdroid.ui.theme.LocalUiStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -621,13 +626,27 @@ private fun ExpandedPanel(
     onPasswordPromptHandled: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
+    val style = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
+    val panelShape = when (style) {
+        UiStyle.MATERIAL3 -> RoundedCornerShape(24.dp)
+        else -> RoundedCornerShape(LocalAppearance.current.radius.dp)
+    }
+    val panelBorder = if (style == UiStyle.NEUMORPHISM && neu != null) {
+        BorderStroke(
+            width = 1.25.dp,
+            brush = Brush.linearGradient(listOf(neu.rimLight, Color.Transparent, neu.rimDark)),
+        )
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
     Surface(
         modifier = Modifier
             .width(PanelWidth)
             .heightIn(max = PanelMaxHeight),
-        shape = RoundedCornerShape(LocalAppearance.current.radius.dp),
+        shape = panelShape,
         color = overlaySurface(),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = panelBorder,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             PanelHeader(
@@ -844,21 +863,37 @@ private fun SegmentChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val style = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
+    val colors = MaterialTheme.colorScheme
+    val chipColor = when {
+        style == UiStyle.MATERIAL3 && selected -> colors.secondaryContainer
+        style == UiStyle.NEUMORPHISM && neu != null && selected ->
+            lerp(neu.recessedBase, colors.primary, if (neu.isDark) 0.20f else 0.12f)
+        selected -> colors.primary.copy(alpha = 0.18f)
+        pressed -> colors.surfaceContainerHighest.copy(alpha = 0.6f)
+        else -> Color.Transparent
+    }
+    val chipBorder = if (style == UiStyle.NEUMORPHISM && neu != null && selected) {
+        BorderStroke(0.9.dp, Brush.linearGradient(listOf(neu.rimDark, Color.Transparent, neu.rimLight)))
+    } else null
+    val chipTextColor = when {
+        style == UiStyle.MATERIAL3 && selected -> colors.onSecondaryContainer
+        selected -> colors.primary
+        else -> colors.onSurfaceVariant
+    }
     Surface(
         modifier = modifier
             .clip(CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = CircleShape,
-        color = when {
-            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-            pressed -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
-            else -> Color.Transparent
-        },
+        color = chipColor,
+        border = chipBorder,
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = chipTextColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -1372,4 +1407,8 @@ private val WhisperAmber = Color(0xFFFFB300)
  * the system theme while still letting a game or a desktop show through at its edges.
  */
 @Composable
-private fun overlaySurface(): Color = MaterialTheme.colorScheme.surfaceContainer
+private fun overlaySurface(): Color = when (LocalUiStyle.current) {
+    UiStyle.MATERIAL3 -> MaterialTheme.colorScheme.surfaceContainerHigh
+    UiStyle.NEUMORPHISM -> LocalNeuPalette.current?.base ?: MaterialTheme.colorScheme.surfaceContainer
+    UiStyle.ORIGINAL -> MaterialTheme.colorScheme.surfaceContainer
+}

@@ -3,11 +3,12 @@ package dev.tsdroid.ui.component
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,11 +26,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -59,6 +66,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
@@ -68,14 +76,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.tsdroid.data.UiStyle
 import dev.tsdroid.ui.theme.LocalAppearance
+import dev.tsdroid.ui.theme.LocalNeuPalette
 import dev.tsdroid.ui.theme.LocalNightMode
+import dev.tsdroid.ui.theme.LocalUiStyle
+import dev.tsdroid.ui.theme.NeuSurfaceStyle
+import dev.tsdroid.ui.theme.neuSurface
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * One entry of [LiquidGlassNavBar].
+ * One entry of [LiquidGlassNavBar] / [AppBottomNavBar] / [AppSegmentedTabs].
  */
 data class LiquidGlassNavItem(
     val icon: ImageVector,
@@ -83,17 +97,94 @@ data class LiquidGlassNavItem(
     val unread: Int = 0,
 )
 
+/** Semantic surface role so [AppPanel] & [AppCard] render properly across all 3 UI styles. */
+enum class PanelRole {
+    Card,
+    Dialog,
+    Sheet,
+    Menu,
+    FullScreen,
+}
+
 @Composable
 fun AppPanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(28.dp),
     elevation: Dp = 8.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    role: PanelRole = PanelRole.Dialog,
     content: @Composable BoxScope.(Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Box(modifier.shadow(elevation, shape).background(colors.surfaceContainer, shape)
-        .clip(shape).padding(contentPadding)) {
+    val style = LocalUiStyle.current
+    val prefs = LocalAppearance.current
+    val neu = LocalNeuPalette.current
+
+    val surfaceModifier = when (style) {
+        UiStyle.ORIGINAL -> {
+            modifier
+                .shadow(elevation, shape)
+                .background(colors.surfaceContainer, shape)
+                .clip(shape)
+        }
+        UiStyle.MATERIAL3 -> {
+            val containerColor = when (role) {
+                PanelRole.Card -> if (prefs.m3OutlinedCards) colors.surface else colors.surfaceContainerLow
+                PanelRole.Dialog -> colors.surfaceContainerHigh
+                PanelRole.Sheet -> colors.surfaceContainerLow
+                PanelRole.Menu -> colors.surfaceContainer
+                PanelRole.FullScreen -> colors.surface
+            }
+            val m3Elevation = when (role) {
+                PanelRole.Card -> 0.dp
+                PanelRole.Dialog -> 3.dp
+                PanelRole.Sheet -> 2.dp
+                PanelRole.Menu -> 3.dp
+                PanelRole.FullScreen -> 0.dp
+            }
+            val borderMod = if (
+                (role == PanelRole.Card && prefs.m3OutlinedCards) ||
+                role == PanelRole.Menu
+            ) {
+                Modifier.border(1.dp, colors.outlineVariant, shape)
+            } else Modifier
+            modifier
+                .shadow(m3Elevation, shape)
+                .background(containerColor, shape)
+                .then(borderMod)
+                .clip(shape)
+        }
+        UiStyle.NEUMORPHISM -> {
+            if (neu == null || role == PanelRole.FullScreen) {
+                modifier
+                    .background(neu?.base ?: colors.surface, shape)
+                    .clip(shape)
+            } else {
+                val neuElevation = when (role) {
+                    PanelRole.Card -> elevation.coerceIn(4.dp, 8.dp)
+                    PanelRole.Dialog -> 9.dp
+                    PanelRole.Sheet -> 8.dp
+                    PanelRole.Menu -> 7.dp
+                    PanelRole.FullScreen -> 0.dp
+                }
+                val bg = when (role) {
+                    PanelRole.Dialog, PanelRole.Menu -> neu.elevatedBase
+                    else -> neu.base
+                }
+                modifier
+                    .neuSurface(
+                        palette = neu,
+                        shape = shape,
+                        style = NeuSurfaceStyle.Raised,
+                        elevation = neuElevation,
+                        containerColor = bg,
+                    )
+                    .clip(shape)
+            }
+        }
+    }
+
+    Box(surfaceModifier.padding(contentPadding)) {
         content(colors.onSurface)
     }
 }
@@ -101,13 +192,355 @@ fun AppPanel(
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(LocalAppearance.current.radius.dp),
+    shape: Shape? = null,
     elevation: Dp = 2.dp,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    role: PanelRole = PanelRole.Card,
     content: @Composable () -> Unit,
 ) {
-    AppPanel(modifier, shape, elevation, contentPadding) { ink ->
+    val style = LocalUiStyle.current
+    val resolvedShape = shape ?: when (style) {
+        UiStyle.MATERIAL3 -> RoundedCornerShape(16.dp)
+        else -> RoundedCornerShape(LocalAppearance.current.radius.dp)
+    }
+    val resolvedElevation = if (style == UiStyle.NEUMORPHISM && elevation <= 2.dp) 5.dp else elevation
+    AppPanel(modifier, resolvedShape, resolvedElevation, contentPadding, role = role) { ink ->
         CompositionLocalProvider(LocalContentColor provides ink) { content() }
+    }
+}
+
+/**
+ * Style-adaptive bottom navigation bar for top-level destinations (Home / Settings).
+ *
+ * - [UiStyle.ORIGINAL]: Floating refractive [LiquidGlassNavBar].
+ * - [UiStyle.MATERIAL3]: Standard docked Material 3 [NavigationBar] (intended for `Scaffold.bottomBar`).
+ * - [UiStyle.NEUMORPHISM]: Floating tactile soft-UI dock with raised capsule + sliding inset/raised pill.
+ */
+@Composable
+fun AppBottomNavBar(
+    items: List<LiquidGlassNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    pager: PagerState? = null,
+) {
+    if (items.isEmpty()) return
+    when (LocalUiStyle.current) {
+        UiStyle.ORIGINAL -> {
+            LiquidGlassNavBar(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = modifier,
+                pager = pager,
+            )
+        }
+        UiStyle.MATERIAL3 -> {
+            M3BottomNavBar(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = modifier,
+            )
+        }
+        UiStyle.NEUMORPHISM -> {
+            NeumorphicFloatingNavBar(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = modifier,
+                pager = pager,
+            )
+        }
+    }
+}
+
+@Composable
+private fun M3BottomNavBar(
+    items: List<LiquidGlassNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    NavigationBar(
+        modifier = modifier,
+        containerColor = colors.surfaceContainer,
+        tonalElevation = 0.dp,
+    ) {
+        items.forEachIndexed { index, item ->
+            val active = index == selectedIndex
+            NavigationBarItem(
+                selected = active,
+                onClick = { onSelect(index) },
+                icon = {
+                    Box {
+                        Icon(item.icon, contentDescription = item.label)
+                        if (item.unread > 0) {
+                            Badge(Modifier.align(Alignment.TopEnd).offset(10.dp, (-4).dp)) {
+                                Text(if (item.unread > 99) "99+" else item.unread.toString())
+                            }
+                        }
+                    }
+                },
+                label = {
+                    Text(
+                        text = item.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = colors.onSecondaryContainer,
+                    selectedTextColor = colors.onSurface,
+                    indicatorColor = colors.secondaryContainer,
+                    unselectedIconColor = colors.onSurfaceVariant,
+                    unselectedTextColor = colors.onSurfaceVariant,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NeumorphicFloatingNavBar(
+    items: List<LiquidGlassNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    barHeight: Dp = 66.dp,
+    itemWidth: Dp = 104.dp,
+    pager: PagerState? = null,
+) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp)
+            .padding(top = 8.dp, bottom = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        NeumorphicTabs(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            modifier = Modifier
+                .width(minOf(itemWidth * items.size, maxWidth))
+                .height(barHeight),
+            pager = pager,
+            raisedOuter = true,
+        )
+    }
+}
+
+/**
+ * Style-adaptive inline segmented tab control (used by [SessionDock] for Group Chat / Private).
+ */
+@Composable
+fun AppSegmentedTabs(
+    items: List<LiquidGlassNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    pager: PagerState? = null,
+) {
+    if (items.isEmpty()) return
+    when (LocalUiStyle.current) {
+        UiStyle.ORIGINAL -> {
+            LiquidTabs(items, selectedIndex, onSelect, modifier, pager)
+        }
+        UiStyle.MATERIAL3 -> {
+            M3SegmentedTabs(items, selectedIndex, onSelect, modifier, pager)
+        }
+        UiStyle.NEUMORPHISM -> {
+            NeumorphicTabs(items, selectedIndex, onSelect, modifier, pager, raisedOuter = false)
+        }
+    }
+}
+
+@Composable
+private fun M3SegmentedTabs(
+    items: List<LiquidGlassNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    pager: PagerState? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val reduced = LocalAppearance.current.reducedMotion
+    val count = items.size
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val visible = selectedIndex in items.indices
+    val animPos by animateFloatAsState(
+        targetValue = selectedIndex.coerceAtLeast(0).toFloat(),
+        animationSpec = if (reduced || pager != null) tween(0) else spring(0.82f, 520f),
+        label = "m3TabPos",
+    )
+
+    BoxWithConstraints(
+        modifier
+            .clip(CircleShape)
+            .background(colors.surfaceContainerHigh, CircleShape)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), CircleShape),
+    ) {
+        val slot = (maxWidth - 8.dp).coerceAtLeast(0.dp) / count
+        if (visible) {
+            Box(
+                Modifier
+                    .padding(4.dp)
+                    .width(slot)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        val x = if (pager != null) pager.currentPage + pager.currentPageOffsetFraction else animPos
+                        val phys = if (rtl) count - 1 - x else x
+                        translationX = phys * size.width
+                    }
+                    .background(colors.secondaryContainer, CircleShape),
+            )
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
+            items.forEachIndexed { index, item ->
+                val active = index == selectedIndex
+                val tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            selected = active
+                        }
+                        .clickable { onSelect(index) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box {
+                        Icon(item.icon, null, Modifier.size(20.dp), tint)
+                        if (item.unread > 0) {
+                            Badge(Modifier.align(Alignment.TopEnd).offset(10.dp, (-3).dp)) {
+                                Text(if (item.unread > 99) "99+" else item.unread.toString())
+                            }
+                        }
+                    }
+                    Text(
+                        item.label,
+                        color = tint,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeumorphicTabs(
+    items: List<LiquidGlassNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    pager: PagerState? = null,
+    raisedOuter: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val neu = LocalNeuPalette.current
+    val reduced = LocalAppearance.current.reducedMotion
+    val count = items.size
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val visible = selectedIndex in items.indices
+    val animPos by animateFloatAsState(
+        targetValue = selectedIndex.coerceAtLeast(0).toFloat(),
+        animationSpec = if (reduced || pager != null) tween(0) else spring(0.78f, 480f),
+        label = "neuTabPos",
+    )
+
+    val outerMod = if (neu != null) {
+        Modifier.neuSurface(
+            palette = neu,
+            shape = CircleShape,
+            style = if (raisedOuter) NeuSurfaceStyle.Raised else NeuSurfaceStyle.Inset,
+            elevation = if (raisedOuter) 7.dp else 4.dp,
+            containerColor = if (raisedOuter) neu.base else neu.recessedBase,
+        )
+    } else {
+        Modifier.background(colors.surfaceContainer, CircleShape)
+    }
+
+    BoxWithConstraints(modifier.then(outerMod)) {
+        val insetPad = 5.dp
+        val slot = (maxWidth - insetPad * 2).coerceAtLeast(0.dp) / count
+        if (visible && neu != null) {
+            Box(
+                Modifier
+                    .padding(insetPad)
+                    .width(slot)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        val x = if (pager != null) pager.currentPage + pager.currentPageOffsetFraction else animPos
+                        val phys = if (rtl) count - 1 - x else x
+                        translationX = phys * size.width
+                    }
+                    .neuSurface(
+                        palette = neu,
+                        shape = CircleShape,
+                        style = if (raisedOuter) NeuSurfaceStyle.Inset else NeuSurfaceStyle.Convex,
+                        elevation = 4.dp,
+                        containerColor = if (raisedOuter) neu.recessedBase else neu.elevatedBase,
+                    ),
+            )
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = insetPad)) {
+            items.forEachIndexed { index, item ->
+                val active = index == selectedIndex
+                val tint = if (active) colors.primary else colors.onSurfaceVariant
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            selected = active
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(index) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box {
+                        Icon(item.icon, null, Modifier.size(20.dp), tint)
+                        if (item.unread > 0) {
+                            Badge(Modifier.align(Alignment.TopEnd).offset(10.dp, (-3).dp)) {
+                                Text(if (item.unread > 99) "99+" else item.unread.toString())
+                            }
+                        }
+                    }
+                    Text(
+                        item.label,
+                        color = tint,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (active) {
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            Modifier
+                                .width(14.dp)
+                                .height(2.5.dp)
+                                .background(colors.primary, CircleShape)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -127,8 +560,11 @@ fun LiquidGlassNavBar(
 ) {
     if (items.isEmpty()) return
     BoxWithConstraints(
-        modifier.fillMaxWidth().navigationBarsPadding()
-            .padding(horizontal = horizontalMargin).padding(top = topMargin, bottom = bottomMargin),
+        modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = horizontalMargin)
+            .padding(top = topMargin, bottom = bottomMargin),
         contentAlignment = Alignment.Center,
     ) {
         LiquidTabs(
@@ -176,7 +612,7 @@ fun LiquidTabs(
         if (prefs.liquid && raised && !reduce) 1f else 0f, spring(.68f, 850f), label = "dockLift",
     )
     val visible = tracking || selectedIndex in items.indices
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     BoxWithConstraints(
         modifier.graphicsLayer {
             scaleX = 1f + lift * .025f
@@ -245,11 +681,22 @@ fun LiquidTabs(
             val strain = if (glass && !reduce) (lag * .38f).coerceIn(-.20f, .20f) else 0f
             DockLens(if (rtl) count - 1 - x else x, lift, strain)
         }
-        Box(Modifier.matchParentSize().shadow(if (glass) 6.dp else 1.dp, CircleShape)
-            .background(colors.surfaceContainer, CircleShape)
-            .then(if (glass) Modifier.border(1.dp,
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = if (night) .28f else .95f),
-                    colors.outlineVariant.copy(alpha = .35f))), CircleShape) else Modifier))
+        Box(
+            Modifier.matchParentSize().shadow(if (glass) 6.dp else 1.dp, CircleShape)
+                .background(colors.surfaceContainer, CircleShape)
+                .then(
+                    if (glass) Modifier.border(
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (night) .28f else .95f),
+                                colors.outlineVariant.copy(alpha = .35f),
+                            )
+                        ),
+                        CircleShape,
+                    ) else Modifier
+                )
+        )
         if (visible) {
             Box(
                 Modifier.padding(4.dp).width(slot).fillMaxHeight()
@@ -262,13 +709,28 @@ fun LiquidTabs(
                         shadowElevation = frame.lift * 7.dp.toPx()
                     }
                     .background(colors.primaryContainer, CircleShape)
-                    .then(if (glass) Modifier.background(
-                        Brush.linearGradient(listOf(Color.White.copy(alpha = if (night) .15f else .46f),
-                            Color.Transparent, colors.primary.copy(alpha = .10f))), CircleShape)
-                        .border(1.dp, Brush.verticalGradient(listOf(
-                            Color.White.copy(alpha = if (night) .48f else .95f),
-                            Color.Transparent, colors.primary.copy(alpha = .25f))), CircleShape)
-                    else Modifier),
+                    .then(
+                        if (glass) Modifier.background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (night) .15f else .46f),
+                                    Color.Transparent,
+                                    colors.primary.copy(alpha = .10f),
+                                )
+                            ),
+                            CircleShape,
+                        ).border(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (night) .48f else .95f),
+                                    Color.Transparent,
+                                    colors.primary.copy(alpha = .25f),
+                                )
+                            ),
+                            CircleShape,
+                        ) else Modifier
+                    ),
             )
         }
         // Clip the unmodified ink out of the lens, then draw a magnified, tinted copy inside it.
@@ -276,8 +738,10 @@ fun LiquidTabs(
         repeat(if (visible) 2 else 1) { pass ->
             val inside = pass == 1
             val tint = if (inside) colors.primary else colors.onSurfaceVariant
-            Row(Modifier.fillMaxSize().padding(horizontal = 4.dp)
-                .then(if (inside) Modifier.clearAndSetSemantics {} else Modifier)) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 4.dp)
+                    .then(if (inside) Modifier.clearAndSetSemantics {} else Modifier)
+            ) {
                 items.forEachIndexed { i, item ->
                     val physicalIndex = if (rtl) count - 1 - i else i
                     val semantics = if (inside) Modifier else Modifier.semantics(mergeDescendants = true) {
@@ -295,13 +759,15 @@ fun LiquidTabs(
                         Box {
                             Icon(item.icon, null, Modifier.size(21.dp), tint)
                             if (item.unread > 0) {
-                                androidx.compose.material3.Badge(Modifier.align(Alignment.TopEnd).offset(10.dp, (-3).dp)) {
+                                Badge(Modifier.align(Alignment.TopEnd).offset(10.dp, (-3).dp)) {
                                     Text(if (item.unread > 99) "99+" else item.unread.toString())
                                 }
                             }
                         }
-                        Text(item.label, color = tint, style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            item.label, color = tint, style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

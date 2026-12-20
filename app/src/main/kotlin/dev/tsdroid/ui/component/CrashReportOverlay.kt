@@ -85,8 +85,8 @@ fun CrashReportOverlay(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
-                Row {
-                    TextButton(onClick = {
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    AppTextButton(onClick = {
                         val copied = crash.copyTo { clipboard.setText(AnnotatedString(it)) }
                         val message = when {
                             !copied -> R.string.crash_copy_failed
@@ -97,14 +97,14 @@ fun CrashReportOverlay(modifier: Modifier = Modifier) {
                     }) {
                         Text(stringResource(R.string.common_copy))
                     }
-                    TextButton(onClick = {
+                    AppTextButton(onClick = {
                         runCatching { export.launch(CRASH_FILE) }.onFailure {
                             Toast.makeText(context, R.string.crash_export_failed, Toast.LENGTH_SHORT).show()
                         }
                     }) {
                         Text(stringResource(R.string.crash_export))
                     }
-                    TextButton(onClick = {
+                    AppTextButton(onClick = {
                         runCatching { file.delete() }
                         report = null
                     }) {

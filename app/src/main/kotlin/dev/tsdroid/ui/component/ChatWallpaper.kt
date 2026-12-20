@@ -27,10 +27,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tsdroid.data.ChatPattern
+import dev.tsdroid.data.UiStyle
 import dev.tsdroid.han.R
 import dev.tsdroid.ui.icon.AppIcons
 import dev.tsdroid.ui.theme.LocalAppearance
+import dev.tsdroid.ui.theme.LocalNeuPalette
 import dev.tsdroid.ui.theme.LocalNightMode
+import dev.tsdroid.ui.theme.LocalUiStyle
 
 private data class Wallpaper(
     val label: Int,
@@ -70,14 +73,22 @@ private val wallpapers by lazy {
 internal fun ChatWallpaper(pattern: ChatPattern, modifier: Modifier = Modifier, sample: Boolean = false) {
     val spec = pattern.wallpaper
     val dark = LocalNightMode.current
+    val style = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
     val palette = if (dark) spec.dark else spec.light
-    val base = MaterialTheme.colorScheme.background
-    val gradient = LocalAppearance.current.gradient && palette.isNotEmpty()
+    val base = if (style == UiStyle.NEUMORPHISM && neu != null) neu.base else MaterialTheme.colorScheme.background
+    // In Neumorphism, softly blend colorful wallpapers toward the matte base so bubble shadows stay 3D.
+    val effectivePalette = if (!sample && style == UiStyle.NEUMORPHISM && palette.isNotEmpty()) {
+        palette.map { androidx.compose.ui.graphics.lerp(base, it, 0.28f) }
+    } else palette
+    val gradient = (LocalAppearance.current.gradient || style != UiStyle.ORIGINAL) && effectivePalette.isNotEmpty()
     val icons = spec.icons.map { rememberVectorPainter(it) }
-    val ink = ColorFilter.tint((if (dark) Color.White else Color(0xFF163853))
-        .copy(alpha = if (sample) .32f else .105f))
+    val ink = ColorFilter.tint(
+        (if (dark) Color.White else Color(0xFF163853))
+            .copy(alpha = if (sample) .32f else if (style == UiStyle.NEUMORPHISM) .075f else .105f)
+    )
     Box(modifier.background(base).drawBehind {
-        if (gradient) drawRect(Brush.linearGradient(palette))
+        if (gradient) drawRect(Brush.linearGradient(effectivePalette))
         if (icons.isEmpty()) return@drawBehind
         // Position in dp, independent of the message list and keyboard height.
         val pitch = (if (sample) 25.dp else 48.dp).toPx()

@@ -71,28 +71,41 @@ internal fun ServerEmblem(address: String, choice: String? = null, remote: Image
 
 @Composable
 internal fun ServerEmblemPicker(selected: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.server_emblem)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.server_emblem),
+        body = {
+            Column(
+                modifier = Modifier.padding(top = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Emblem.entries.chunked(3).forEach { group ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         group.forEach { art ->
                             val active = selected == art.name
                             val shape = RoundedCornerShape(18.dp)
-                            Column(Modifier.weight(1f).clip(shape)
-                                .selectable(active, role = Role.RadioButton) { onPick(art.name) }
-                                .then(if (active) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-                                .padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(shape)
+                                    .selectable(active, role = Role.RadioButton) { onPick(art.name) }
+                                    .then(if (active) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                                    .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
                                 Box(Modifier.size(50.dp)) { BadgeArt(art) }
-                                Text(stringResource(art.label), Modifier.padding(top = 6.dp),
-                                    style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    stringResource(art.label),
+                                    Modifier.padding(top = 6.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onPick(null) }) { Text(stringResource(R.string.emblem_auto)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+        dismissButton = { AppTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { AppTextButton(onClick = { onPick(null) }) { Text(stringResource(R.string.emblem_auto)) } },
+    )
 }

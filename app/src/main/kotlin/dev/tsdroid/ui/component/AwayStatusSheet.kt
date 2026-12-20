@@ -99,17 +99,19 @@ fun AwayStatusSheet(
             }
 
             if (selection != AwayStatus.ONLINE) {
-                OutlinedTextField(
-                    value = draft, onValueChange = { draft = it.take(AWAY_MESSAGE_MAX_LENGTH) },
+                AppTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(AWAY_MESSAGE_MAX_LENGTH) },
                     label = { Text(stringResource(R.string.away_message_label)) },
                     placeholder = { Text(selection.defaultMessage.orEmpty()) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 )
             }
         }
-        Button(
+        AppPrimaryButton(
             onClick = { onSave(selection, draft); onDismiss() },
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         ) { Text(stringResource(R.string.save)) }
     }
 }
@@ -141,7 +143,7 @@ private fun StatusRow(entry: AwayStatus, selected: Boolean, onClick: () -> Unit)
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        RadioButton(selected = selected, onClick = onClick)
+        AppRadioButton(selected = selected, onClick = onClick)
     }
 }
 

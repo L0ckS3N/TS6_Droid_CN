@@ -57,12 +57,11 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -99,21 +98,33 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tsdroid.bridge.TsAddressResolver
+import dev.tsdroid.data.UiStyle
 import dev.tsdroid.han.R
 import dev.tsdroid.service.TsConnectionService
 import dev.tsdroid.ui.component.AppBackground
+import dev.tsdroid.ui.component.AppBottomNavBar
+import dev.tsdroid.ui.component.AppCard
+import dev.tsdroid.ui.component.AppCheckbox
+import dev.tsdroid.ui.component.AppIconButton
+import dev.tsdroid.ui.component.AppPanel
+import dev.tsdroid.ui.component.AppPrimaryButton
+import dev.tsdroid.ui.component.AppTextButton
+import dev.tsdroid.ui.component.AppTextField
+import dev.tsdroid.ui.component.AppTonalButton
 import dev.tsdroid.ui.component.ChannelTree
 import dev.tsdroid.ui.component.CompactTopBar
-import dev.tsdroid.ui.component.AppCard
 import dev.tsdroid.ui.component.GlassDialog
 import dev.tsdroid.ui.component.GlassMenuItem
-import dev.tsdroid.ui.component.LiquidGlassNavBar
 import dev.tsdroid.ui.component.LiquidGlassNavItem
-import dev.tsdroid.ui.component.AppPanel
-import dev.tsdroid.ui.icon.AppIcons
+import dev.tsdroid.ui.component.PanelRole
 import dev.tsdroid.ui.component.ServerEmblem
 import dev.tsdroid.ui.component.ServerEmblemPicker
+import dev.tsdroid.ui.icon.AppIcons
 import dev.tsdroid.ui.theme.LocalAppearance
+import dev.tsdroid.ui.theme.LocalNeuPalette
+import dev.tsdroid.ui.theme.LocalUiStyle
+import dev.tsdroid.ui.theme.NeuSurfaceStyle
+import dev.tsdroid.ui.theme.neuSurface
 import dev.tsdroid.viewmodel.ConnectionViewModel
 import dev.tslib.ConnectionState
 import kotlin.math.roundToInt
@@ -235,6 +246,18 @@ fun ConnectionScreen(
         }
     }
 
+    val uiStyle = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
+    val isM3 = uiStyle == UiStyle.MATERIAL3
+    val navItems = listOf(
+        LiquidGlassNavItem(AppIcons.Home, stringResource(R.string.tab_home)),
+        LiquidGlassNavItem(AppIcons.Settings, stringResource(R.string.tab_settings)),
+    )
+    val onSelectNavTab: (Int) -> Unit = { index ->
+        selectedTab = index
+        scope.launch { if (reduced) pagerState.scrollToPage(index) else pagerState.animateScrollToPage(index) }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -242,36 +265,29 @@ fun ConnectionScreen(
     ) {
         AppBackground()
 
-        // Floating tab bar: laid over the content instead of taking a Scaffold.bottomBar slot, so it
-        // reserves no height and the content area keeps the whole screen. zIndex keeps it above the
-        // Scaffold (drawn later) even though it is declared first.
-        AnimatedVisibility(
-            visible = section == null,
-            modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f),
-            enter = if (reduced) EnterTransition.None else fadeIn(tween(170)) +
-                slideInVertically(tween(225)) { it / 2 },
-            exit = if (reduced) ExitTransition.None else fadeOut(tween(120)) +
-                slideOutVertically(tween(155)) { it / 2 },
-        ) {
-            LiquidGlassNavBar(
-                items = listOf(
-                    LiquidGlassNavItem(AppIcons.Home, stringResource(R.string.tab_home)),
-                    LiquidGlassNavItem(AppIcons.Settings, stringResource(R.string.tab_settings)),
-                ),
-                selectedIndex = selectedTab,
-                pager = pagerState,
-                onSelect = { index ->
-                    selectedTab = index
-                    scope.launch { if (reduced) pagerState.scrollToPage(index) else pagerState.animateScrollToPage(index) }
-                },
-            )
+        // Floating tab bar for Original (Liquid Glass) & Neumorphism: laid over the content instead
+        // of taking a Scaffold.bottomBar slot, so content extends seamlessly behind it.
+        // Material Design 3 uses a standard docked NavigationBar inside Scaffold.bottomBar instead.
+        if (!isM3) {
+            AnimatedVisibility(
+                visible = section == null,
+                modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f),
+                enter = if (reduced) EnterTransition.None else fadeIn(tween(170)) +
+                    slideInVertically(tween(225)) { it / 2 },
+                exit = if (reduced) ExitTransition.None else fadeOut(tween(120)) +
+                    slideOutVertically(tween(155)) { it / 2 },
+            ) {
+                AppBottomNavBar(
+                    items = navItems,
+                    selectedIndex = selectedTab,
+                    pager = pagerState,
+                    onSelect = onSelectNavTab,
+                )
+            }
         }
 
         Scaffold(
-            // The overlays above are composed inside this Scaffold, and the floating tab bar is its
-            // sibling at zIndex 1: while an overlay is open the Scaffold has to outrank the bar,
-            // otherwise the bar is drawn over the sheet and covers its buttons.
-            modifier = Modifier.zIndex(if (overlayOpen) 2f else 0f),
+            modifier = Modifier.zIndex(0f),
             containerColor = Color.Transparent,
             topBar = {
                 AnimatedContent(
@@ -286,25 +302,56 @@ fun ConnectionScreen(
                         title = stringResource(headerSection ?: if (selectedTab == 0) R.string.app_name else R.string.tab_settings),
                         height = 58.dp,
                         navigationIcon = if (headerSection == null) null else ({
-                            IconButton(onClick = { section = null }) {
+                            AppIconButton(onClick = { section = null }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                             }
                         }),
                         actions = {
-                            if (selectedTab == 0) {
-                                AppCard(
-                                    modifier = Modifier.padding(end = 8.dp).size(44.dp).clickable { showBottomSheet = true },
-                                    shape = CircleShape,
-                                ) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (selectedTab == 0 && !isM3) {
+                                if (uiStyle == UiStyle.NEUMORPHISM) {
+                                    AppIconButton(
+                                        onClick = { showBottomSheet = true },
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        size = 42.dp,
+                                    ) {
                                         Icon(AppIcons.Add, stringResource(R.string.add_server), tint = MaterialTheme.colorScheme.primary)
                                     }
+                                } else {
+                                    AppCard(
+                                        modifier = Modifier.padding(end = 8.dp).size(44.dp).clickable { showBottomSheet = true },
+                                        shape = CircleShape,
+                                    ) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Icon(AppIcons.Add, stringResource(R.string.add_server), tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
                                 }
-                            } else if (sessionRunning && headerSection == null) {
+                            } else if (sessionRunning && headerSection == null && selectedTab == 1) {
                                 RunningSessionPill(onConnected)
                             }
                         },
                     )
+                }
+            },
+            bottomBar = {
+                if (isM3 && section == null) {
+                    AppBottomNavBar(
+                        items = navItems,
+                        selectedIndex = selectedTab,
+                        pager = pagerState,
+                        onSelect = onSelectNavTab,
+                    )
+                }
+            },
+            floatingActionButton = {
+                if (isM3 && selectedTab == 0 && section == null && !overlayOpen) {
+                    FloatingActionButton(
+                        onClick = { showBottomSheet = true },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) {
+                        Icon(AppIcons.Add, contentDescription = stringResource(R.string.add_server))
+                    }
                 }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -322,10 +369,11 @@ fun ConnectionScreen(
                 beyondViewportPageCount = 1,
             ) { page ->
                 if (page == 0) {
+                    val cardSpacing = if (uiStyle == UiStyle.NEUMORPHISM) 14.dp else 10.dp
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(horizontal = 15.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(cardSpacing),
                     ) {
                         if (sessionRunning) {
                             ActiveSessionCard(onConnected, onChat)
@@ -337,14 +385,15 @@ fun ConnectionScreen(
                                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     ServerEmblem("TS6", modifier = Modifier.size(50.dp))
                                     Text(stringResource(R.string.no_connection), style = MaterialTheme.typography.bodyMedium)
-                                    Button(onClick = { showBottomSheet = true }) {
+                                    AppPrimaryButton(onClick = { showBottomSheet = true }) {
                                         Text(stringResource(R.string.add_server))
                                     }
                                 }
                             }
                         } else {
-                            Text(stringResource(R.string.my_bookmarks), Modifier.padding(start = 6.dp, top = 6.dp),
-                                style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.my_bookmarks), Modifier.padding(start = 6.dp, top = 4.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             bookmarks.forEachIndexed { index, bookmark ->
                                 AppCard(
                                     modifier = Modifier.fillMaxWidth(),
@@ -368,8 +417,8 @@ fun ConnectionScreen(
                                             style = MaterialTheme.typography.bodyLarge,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        FilledTonalButton(
-                                            contentPadding = PaddingValues(horizontal = 14.dp),
+                                        AppTonalButton(
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                             onClick = { viewModel.connectBookmark(bookmark, onConnected) },
                                             enabled = !isConnecting,
                                         ) {
@@ -377,25 +426,32 @@ fun ConnectionScreen(
                                         }
                                         var anchorRight by remember { mutableFloatStateOf(0f) }
                                         var anchorBottom by remember { mutableFloatStateOf(0f) }
-                                        IconButton(
+                                        AppIconButton(
                                             onClick = {
                                                 menuIndex = index
                                                 menuAnchorRight = anchorRight
                                                 menuAnchorBottom = anchorBottom
                                             },
-                                            modifier = Modifier.onGloballyPositioned { coordinates ->
-                                                val position = coordinates.positionInRoot()
-                                                anchorRight = position.x + coordinates.size.width
-                                                anchorBottom = position.y + coordinates.size.height
-                                            },
+                                            size = 36.dp,
+                                            modifier = Modifier
+                                                .padding(start = 4.dp)
+                                                .onGloballyPositioned { coordinates ->
+                                                    val position = coordinates.positionInRoot()
+                                                    anchorRight = position.x + coordinates.size.width
+                                                    anchorBottom = position.y + coordinates.size.height
+                                                },
                                         ) {
-                                            Icon(AppIcons.More, contentDescription = stringResource(R.string.more_actions), Modifier.size(21.dp))
+                                            Icon(AppIcons.More, contentDescription = stringResource(R.string.more_actions), Modifier.size(20.dp))
                                         }
                                     }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(84.dp).navigationBarsPadding())
+                        if (isM3) {
+                            Spacer(Modifier.height(78.dp))
+                        } else {
+                            Spacer(Modifier.height(86.dp).navigationBarsPadding())
+                        }
                     }
                 } else {
                     SettingsPage(
@@ -421,15 +477,18 @@ fun ConnectionScreen(
                         )
                     },
                     dismissButton = {
-                        TextButton(onClick = { deleteConfirmIndex = null }) {
+                        AppTextButton(onClick = { deleteConfirmIndex = null }) {
                             Text(stringResource(R.string.cancel))
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = {
-                            viewModel.removeBookmark(idx)
-                            deleteConfirmIndex = null
-                        }) {
+                        AppTextButton(
+                            onClick = {
+                                viewModel.removeBookmark(idx)
+                                deleteConfirmIndex = null
+                            },
+                            destructive = true,
+                        ) {
                             Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
                         }
                     },
@@ -452,7 +511,7 @@ fun ConnectionScreen(
                         )
                     },
                     dismissButton = {
-                        TextButton(onClick = { viewModel.showChannelPicker.value = false }) {
+                        AppTextButton(onClick = { viewModel.showChannelPicker.value = false }) {
                             Text(stringResource(R.string.cancel))
                         }
                     },
@@ -467,8 +526,11 @@ fun ConnectionScreen(
                     }
                 }
             }
+        }
 
-            menuIndex?.let { index ->
+        // In-place overlays live outside Scaffold so they always sit above both the floating dock
+        // (Original / Neumorphism) and the docked Material 3 NavigationBar & FAB.
+        menuIndex?.let { index ->
                 Box(modifier = Modifier.fillMaxSize().zIndex(3f)) {
                     Box(
                         modifier = Modifier
@@ -495,6 +557,7 @@ fun ConnectionScreen(
                         shape = RoundedCornerShape(18.dp),
                         elevation = 6.dp,
                         contentPadding = PaddingValues(vertical = 4.dp),
+                        role = PanelRole.Menu,
                     ) {
                         // A Column, not two more children of the card's Box: two children of a Box are
                         // two children stacked on top of each other, which painted the labels over
@@ -572,15 +635,10 @@ fun ConnectionScreen(
                         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                         elevation = 10.dp,
                         contentPadding = PaddingValues(0.dp),
+                        role = PanelRole.Sheet,
                     ) { contentColor ->
                         CompositionLocalProvider(LocalContentColor provides contentColor) {
                             val isEditing = editingIndex >= 0
-                            val glassTextFieldColors = OutlinedTextFieldDefaults.colors(
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.26f),
-                                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            )
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -594,9 +652,16 @@ fun ConnectionScreen(
                                         .align(Alignment.CenterHorizontally)
                                         .padding(top = 8.dp, bottom = 6.dp)
                                         .width(36.dp)
-                                        .height(4.dp)
-                                        .clip(CircleShape)
-                                        .background(LocalContentColor.current.copy(alpha = 0.3f)),
+                                        .height(5.dp)
+                                        .then(
+                                            if (uiStyle == UiStyle.NEUMORPHISM && neu != null) {
+                                                Modifier.neuSurface(neu, CircleShape, NeuSurfaceStyle.Inset, elevation = 2.dp)
+                                            } else {
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .background(LocalContentColor.current.copy(alpha = 0.3f))
+                                            }
+                                        ),
                                 )
                                 Column(
                                     modifier = Modifier
@@ -620,7 +685,7 @@ fun ConnectionScreen(
                                             rawPort = "",
                                         ) == TsAddressResolver.AddressValidationResult.PortNotAllowedWithoutCustomOption
 
-                                    OutlinedTextField(
+                                    AppTextField(
                                         value = address,
                                         onValueChange = {
                                             viewModel.address.value = it
@@ -636,7 +701,6 @@ fun ConnectionScreen(
                                         singleLine = true,
                                         maxLines = 1,
                                         enabled = !isConnecting,
-                                        colors = glassTextFieldColors,
                                     )
 
                                     Row(
@@ -648,7 +712,7 @@ fun ConnectionScreen(
                                             },
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Checkbox(
+                                        AppCheckbox(
                                             checked = useCustomPort,
                                             onCheckedChange = {
                                                 viewModel.setUseCustomPort(it)
@@ -676,7 +740,7 @@ fun ConnectionScreen(
                                     AnimatedVisibility(visible = useCustomPort) {
                                         val portNum = port.trim().toIntOrNull()
                                         val isPortInvalid = port.isNotEmpty() && (portNum == null || portNum !in 1..65535)
-                                        OutlinedTextField(
+                                        AppTextField(
                                             value = port,
                                             onValueChange = { input ->
                                                 viewModel.port.value = input.filter { it.isDigit() }.take(5)
@@ -693,11 +757,10 @@ fun ConnectionScreen(
                                             singleLine = true,
                                             maxLines = 1,
                                             enabled = !isConnecting,
-                                            colors = glassTextFieldColors,
                                         )
                                     }
 
-                                    OutlinedTextField(
+                                    AppTextField(
                                         value = nickname,
                                         onValueChange = {
                                             viewModel.nickname.value = it
@@ -708,44 +771,45 @@ fun ConnectionScreen(
                                         singleLine = true,
                                         maxLines = 1,
                                         enabled = !isConnecting,
-                                        colors = glassTextFieldColors,
                                     )
 
-                                    OutlinedTextField(
-                                    value = password,
-                                    onValueChange = { viewModel.password.value = it },
-                                    label = { Text(stringResource(R.string.password_optional)) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    maxLines = 1,
-                                    enabled = !isConnecting,
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    colors = glassTextFieldColors,
-                                )
+                                    AppTextField(
+                                        value = password,
+                                        onValueChange = { viewModel.password.value = it },
+                                        label = { Text(stringResource(R.string.password_optional)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        maxLines = 1,
+                                        enabled = !isConnecting,
+                                        visualTransformation = PasswordVisualTransformation(),
+                                    )
 
-                                    OutlinedTextField(
-                                    value = channel,
-                                    onValueChange = { viewModel.channel.value = it },
-                                    label = { Text(stringResource(R.string.channel_optional)) },
-                                    placeholder = { Text(stringResource(R.string.default_channel)) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    maxLines = 1,
-                                    enabled = !isConnecting,
-                                    trailingIcon = {
-                                        if (isBrowsing) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.height(24.dp).width(24.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            IconButton(onClick = { viewModel.browseChannels() }, enabled = !isConnecting) {
-                                                Icon(AppIcons.Search, contentDescription = stringResource(R.string.browse_channels))
+                                    AppTextField(
+                                        value = channel,
+                                        onValueChange = { viewModel.channel.value = it },
+                                        label = { Text(stringResource(R.string.channel_optional)) },
+                                        placeholder = { Text(stringResource(R.string.default_channel)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        maxLines = 1,
+                                        enabled = !isConnecting,
+                                        trailingIcon = {
+                                            if (isBrowsing) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.padding(end = 8.dp).height(22.dp).width(22.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            } else {
+                                                AppIconButton(
+                                                    onClick = { viewModel.browseChannels() },
+                                                    enabled = !isConnecting,
+                                                    size = 34.dp,
+                                                ) {
+                                                    Icon(AppIcons.Search, contentDescription = stringResource(R.string.browse_channels), Modifier.size(19.dp))
+                                                }
                                             }
-                                        }
-                                    },
-                                    colors = glassTextFieldColors,
-                                )
+                                        },
+                                    )
 
                                 }
                                 error?.let { errMsg ->
@@ -763,7 +827,7 @@ fun ConnectionScreen(
                                         .padding(vertical = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Button(
+                                    AppPrimaryButton(
                                         onClick = {
                                             if (viewModel.connect(onConnected)) {
                                                 showBottomSheet = false
@@ -782,7 +846,7 @@ fun ConnectionScreen(
                                         Text(stringResource(if (isConnecting) R.string.connecting else R.string.connect))
                                     }
 
-                                    FilledTonalButton(onClick = {
+                                    AppTonalButton(onClick = {
                                         if (viewModel.saveBookmark()) {
                                             showBottomSheet = false
                                         }
@@ -797,7 +861,6 @@ fun ConnectionScreen(
                     }
                 }
             }
-        }
     }
 }
 
@@ -850,9 +913,16 @@ private fun ActiveSessionCard(resume: () -> Unit, chat: () -> Unit) {
     val channels by client.channels.collectAsStateWithLifecycle()
     val room = users.firstOrNull { it.id == client.clientId }?.channelId
     val name = channels.firstOrNull { it.id == room }?.name
+    val style = LocalUiStyle.current
     AppCard(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = .06f)).padding(16.dp),
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (style == UiStyle.NEUMORPHISM) Modifier
+                    else Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .06f))
+                )
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -864,11 +934,11 @@ private fun ActiveSessionCard(resume: () -> Unit, chat: () -> Unit) {
             if (name != null) {
                 Text("$name · ${users.count { it.channelId == room }}", style = MaterialTheme.typography.bodyMedium)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = resume, modifier = Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppPrimaryButton(onClick = resume, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.session_here))
                 }
-                FilledTonalButton(onClick = chat, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                AppTonalButton(onClick = chat, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                     Icon(AppIcons.Sms, stringResource(R.string.group_chat))
                 }
             }

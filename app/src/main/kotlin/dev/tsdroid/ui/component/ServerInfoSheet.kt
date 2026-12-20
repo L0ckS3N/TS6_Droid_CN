@@ -92,7 +92,7 @@ fun ServerInfoSheet(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AppTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.close))
             }
         },

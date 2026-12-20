@@ -45,6 +45,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.tsdroid.data.AppLog
 import dev.tsdroid.han.R
+import dev.tsdroid.ui.component.AppIconButton
 import kotlinx.coroutines.launch
 
 /**
@@ -90,7 +91,7 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
                         .padding(horizontal = 4.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onDismiss) {
+                    AppIconButton(onClick = onDismiss) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.back),
@@ -101,7 +102,7 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
+                    AppIconButton(
                         onClick = {
                             scope.launch {
                                 loading = true
@@ -115,7 +116,7 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
                             contentDescription = stringResource(R.string.diag_log_refresh),
                         )
                     }
-                    IconButton(
+                    AppIconButton(
                         onClick = {
                             clipboard.setText(AnnotatedString(AppLog.lines.joinToString("\n")))
                             Toast.makeText(context, R.string.common_copied, Toast.LENGTH_SHORT).show()
@@ -126,7 +127,7 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
                             contentDescription = stringResource(R.string.common_copy),
                         )
                     }
-                    IconButton(onClick = { AppLog.clear() }) {
+                    AppIconButton(onClick = { AppLog.clear() }) {
                         Icon(
                             Icons.Default.Delete,
                             contentDescription = stringResource(R.string.diag_log_clear),

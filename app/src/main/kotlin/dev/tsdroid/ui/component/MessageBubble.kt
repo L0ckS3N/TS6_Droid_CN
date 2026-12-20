@@ -63,9 +63,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tsdroid.data.ChatLinkParser
+import dev.tsdroid.data.UiStyle
 import okhttp3.HttpUrl
 import dev.tsdroid.han.R
+import dev.tsdroid.ui.theme.LocalNeuPalette
 import dev.tsdroid.ui.theme.LocalNightMode
+import dev.tsdroid.ui.theme.LocalUiStyle
+import dev.tsdroid.ui.theme.NeuSurfaceStyle
+import dev.tsdroid.ui.theme.neuSurface
 import dev.tsdroid.viewmodel.ChatMessage
 import dev.tsdroid.viewmodel.DownloadState
 import dev.tsdroid.viewmodel.FileAttachment
@@ -115,9 +120,38 @@ fun MessageBubble(
         copyChatText(context, if (quote == null) content else "› $quote\n$content", message.isPrivate)
     }
     var actions by remember(message) { mutableStateOf(false) }
-    val bubble = if (!isMe) scheme.surfaceContainer else if (night) Color(0xFF24505B) else Color(0xFFDDFBCF)
-    val shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp,
-        bottomStart = if (isMe) 17.dp else 4.dp, bottomEnd = if (isMe) 4.dp else 17.dp)
+    val uiStyle = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
+    val bubble = when (uiStyle) {
+        UiStyle.ORIGINAL -> if (!isMe) scheme.surfaceContainer else if (night) Color(0xFF24505B) else Color(0xFFDDFBCF)
+        UiStyle.MATERIAL3 -> if (!isMe) scheme.surfaceContainerHigh else scheme.primaryContainer
+        UiStyle.NEUMORPHISM -> {
+            val base = neu?.base ?: scheme.surfaceContainer
+            if (!isMe) base else androidx.compose.ui.graphics.lerp(base, scheme.primary, if (night) 0.24f else 0.14f)
+        }
+    }
+    val textColor = when (uiStyle) {
+        UiStyle.MATERIAL3 -> if (isMe) scheme.onPrimaryContainer else scheme.onSurface
+        else -> scheme.onSurface
+    }
+    val bubbleRadius = if (uiStyle == UiStyle.MATERIAL3) 20.dp else 17.dp
+    val shape = RoundedCornerShape(
+        topStart = bubbleRadius,
+        topEnd = bubbleRadius,
+        bottomStart = if (isMe) bubbleRadius else 4.dp,
+        bottomEnd = if (isMe) 4.dp else bubbleRadius,
+    )
+    val bubbleSurfaceMod = when {
+        uiStyle == UiStyle.NEUMORPHISM && neu != null -> {
+            Modifier.neuSurface(neu, shape, NeuSurfaceStyle.Raised, elevation = 3.5.dp, containerColor = bubble)
+        }
+        uiStyle == UiStyle.MATERIAL3 -> {
+            Modifier.background(bubble, shape)
+        }
+        else -> {
+            Modifier.shadow(1.dp, shape).background(bubble, shape)
+        }
+    }
     val nameColor = if (message.sender.hashCode() % 2 == 0) scheme.primary
         else if (night) Color(0xFF7AE1CB) else Color(0xFF08705B)
     Row(modifier.fillMaxWidth().padding(start = if (isMe) 36.dp else 0.dp, end = if (isMe) 0.dp else 22.dp),
@@ -135,7 +169,7 @@ fun MessageBubble(
             Spacer(Modifier.width(6.dp))
         }
         Box(Modifier.weight(1f, fill = false).widthIn(max = BubbleMaxWidth)) {
-            Column(Modifier.shadow(1.dp, shape).background(bubble, shape).clip(shape)
+            Column(bubbleSurfaceMod.clip(shape)
                 .combinedClickable(onClick = { actions = true },
                     onLongClickLabel = stringResource(R.string.common_copy), onLongClick = copy)
                 .padding(horizontal = 11.dp, vertical = 6.dp)) {
@@ -149,12 +183,12 @@ fun MessageBubble(
                     FileAttachmentCard(message.fileAttachment, onDownload, autoLoadImages)
                 } else {
                     if (textOnly) {
-                        TimedText(parsed.text, time)
+                        TimedText(parsed.text, time, textColor)
                     } else if (parsed.text.isNotBlank()) {
                         Text(
                             text = parsed.text,
                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                            color = scheme.onSurface,
+                            color = textColor,
                         )
                     }
 
@@ -167,7 +201,7 @@ fun MessageBubble(
                     }
                 }
 
-                if (!textOnly) TimeLabel(time, Modifier.align(Alignment.End))
+                if (!textOnly) TimeLabel(time, textColor, Modifier.align(Alignment.End))
             }
             DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.common_copy)) }, onClick = {
@@ -203,18 +237,29 @@ private fun ChatAvatar(avatar: ImageBitmap) {
 }
 
 @Composable
-private fun TimeLabel(time: String, modifier: Modifier = Modifier) {
-    Text(time, modifier, style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))
+private fun TimeLabel(
+    time: String,
+    ink: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        time,
+        modifier,
+        style = MaterialTheme.typography.labelSmall,
+        color = ink.copy(alpha = .66f),
+    )
 }
 
 // Reserve a separate line only when the message and timestamp cannot fit side by side.
 @Composable
-private fun TimedText(text: AnnotatedString, time: String) {
+private fun TimedText(text: AnnotatedString, time: String, ink: Color) {
     Layout(content = {
-        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-            color = MaterialTheme.colorScheme.onSurface)
-        TimeLabel(time)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+            color = ink,
+        )
+        TimeLabel(time, ink)
     }) { children, constraints ->
         val body = children[0].measure(constraints)
         val stamp = children[1].measure(constraints)

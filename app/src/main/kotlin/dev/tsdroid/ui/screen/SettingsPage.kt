@@ -10,19 +10,21 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -43,13 +45,26 @@ import dev.tsdroid.bridge.MicMode
 import dev.tsdroid.bridge.VadGate
 import dev.tsdroid.data.Appearance
 import dev.tsdroid.data.SettingsStore
+import dev.tsdroid.data.UiStyle
 import dev.tsdroid.han.R
 import dev.tsdroid.ui.component.AppCard
+import dev.tsdroid.ui.component.AppFilterChip
+import dev.tsdroid.ui.component.AppSlider
+import dev.tsdroid.ui.component.AppSwitch
+import dev.tsdroid.ui.component.AppTextButton
+import dev.tsdroid.ui.component.AppTonalButton
 import dev.tsdroid.ui.component.ChatPatternPicker
 import dev.tsdroid.ui.component.GlassDialog
+import dev.tsdroid.ui.component.UiStylePicker
+import dev.tsdroid.ui.component.uiStyleLabelRes
 import dev.tsdroid.ui.icon.AppIcons
 import dev.tsdroid.ui.theme.LocalAppearance
+import dev.tsdroid.ui.theme.LocalNeuPalette
+import dev.tsdroid.ui.theme.LocalUiStyle
+import dev.tsdroid.ui.theme.NeuSurfaceStyle
 import dev.tsdroid.ui.theme.accents
+import dev.tsdroid.ui.theme.neuSurface
+import dev.tsdroid.ui.theme.supportsDynamicColor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -106,12 +121,12 @@ fun SettingsPage(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { pendingLanguageTag = null }) {
+                AppTextButton(onClick = { pendingLanguageTag = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                AppTextButton(onClick = {
                     scope.launch {
                         settingsStore.setLanguage(languageTag)
                         activity?.recreate()
@@ -193,36 +208,105 @@ fun SettingsPage(
         label = "settingsSection",
     ) { page ->
         scrollStates.SaveableStateProvider(page) {
+            val spacing = if (LocalUiStyle.current == UiStyle.NEUMORPHISM) 16.dp else 12.dp
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 15.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 when (page) {
                     R.string.app_theme -> {
                         AppCard(Modifier.fillMaxWidth()) {
+                            UiStylePicker(
+                                prefs = prefs,
+                                onSelect = { nextStyle -> update(prefs.copy(style = nextStyle)) },
+                            )
+                        }
+                        AppCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                                 Text(stringResource(R.string.theme_mode), style = MaterialTheme.typography.labelLarge)
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf(R.string.theme_system, R.string.theme_light, R.string.theme_dark).forEachIndexed { i, label ->
-                                        FilterChip(selected = prefs.mode == i, onClick = { update(prefs.copy(mode = i)) },
-                                            label = { Text(stringResource(label)) })
+                                        AppFilterChip(
+                                            selected = prefs.mode == i,
+                                            onClick = { update(prefs.copy(mode = i)) },
+                                            label = { Text(stringResource(label)) },
+                                        )
                                     }
                                 }
-                                Text(stringResource(R.string.theme_accent), style = MaterialTheme.typography.labelLarge)
-                                val names = listOf(R.string.theme_blue, R.string.theme_violet, R.string.theme_teal, R.string.theme_rose)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                    accents.forEachIndexed { i, color ->
-                                        val name = stringResource(names[i])
-                                        IconButton(onClick = { update(prefs.copy(accent = i)) },
-                                            modifier = Modifier.semantics { contentDescription = name }) {
-                                            Box(Modifier.size(34.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-                                                if (prefs.accent == i) Icon(AppIcons.Confirm, null, tint = Color.White)
+
+                                val showDynamicToggle = prefs.style == UiStyle.MATERIAL3 && supportsDynamicColor()
+                                if (showDynamicToggle) {
+                                    Spacer(Modifier.height(8.dp))
+                                    SettingsSwitchRow(
+                                        label = stringResource(R.string.theme_dynamic_color),
+                                        subtitle = stringResource(R.string.theme_dynamic_color_hint),
+                                        checked = prefs.dynamicColor,
+                                        horizontalPadding = 0.dp,
+                                    ) {
+                                        update(prefs.copy(dynamicColor = it))
+                                    }
+                                }
+
+                                val showAccentSwatches = !(showDynamicToggle && prefs.dynamicColor)
+                                AnimatedVisibility(visible = showAccentSwatches) {
+                                    Column {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(stringResource(R.string.theme_accent), style = MaterialTheme.typography.labelLarge)
+                                        Spacer(Modifier.height(4.dp))
+                                        val names = listOf(R.string.theme_blue, R.string.theme_violet, R.string.theme_teal, R.string.theme_rose)
+                                        val neu = LocalNeuPalette.current
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                            accents.forEachIndexed { i, color ->
+                                                val name = stringResource(names[i])
+                                                val chosen = prefs.accent == i
+                                                IconButton(
+                                                    onClick = { update(prefs.copy(accent = i)) },
+                                                    modifier = Modifier.semantics { contentDescription = name },
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .then(
+                                                                if (prefs.style == UiStyle.NEUMORPHISM && neu != null) {
+                                                                    Modifier.neuSurface(
+                                                                        palette = neu,
+                                                                        shape = CircleShape,
+                                                                        style = if (chosen) NeuSurfaceStyle.Inset else NeuSurfaceStyle.Convex,
+                                                                        elevation = 3.5.dp,
+                                                                        containerColor = color,
+                                                                        showRim = false,
+                                                                    )
+                                                                } else {
+                                                                    Modifier
+                                                                        .background(color, CircleShape)
+                                                                        .then(
+                                                                            if (chosen && prefs.style == UiStyle.MATERIAL3) {
+                                                                                Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                                                            } else Modifier
+                                                                        )
+                                                                }
+                                                            ),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        if (chosen) Icon(AppIcons.Confirm, null, tint = Color.White)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                PreferenceSlider(R.string.theme_radius, prefs.radius, 12..30, " dp") {
-                                    update(prefs.copy(radius = it))
+
+                                if (prefs.style != UiStyle.MATERIAL3) {
+                                    PreferenceSlider(R.string.theme_radius, prefs.radius, 12..30, " dp") {
+                                        update(prefs.copy(radius = it))
+                                    }
+                                }
+
+                                if (prefs.style == UiStyle.NEUMORPHISM) {
+                                    PreferenceSlider(R.string.theme_neu_depth, prefs.neuDepth, 25..100, "%") {
+                                        update(prefs.copy(neuDepth = it))
+                                    }
                                 }
                             }
                         }
@@ -231,17 +315,28 @@ fun SettingsPage(
                         }
                         AppCard(Modifier.fillMaxWidth()) {
                             Column {
-                                SettingsSwitchRow(stringResource(R.string.theme_gradient), prefs.gradient) {
-                                    update(prefs.copy(gradient = it))
-                                }
-                                SettingsSwitchRow(stringResource(R.string.theme_water), prefs.liquid) {
-                                    update(prefs.copy(liquid = it))
+                                when (prefs.style) {
+                                    UiStyle.ORIGINAL -> {
+                                        SettingsSwitchRow(stringResource(R.string.theme_gradient), prefs.gradient) {
+                                            update(prefs.copy(gradient = it))
+                                        }
+                                        SettingsSwitchRow(stringResource(R.string.theme_water), prefs.liquid) {
+                                            update(prefs.copy(liquid = it))
+                                        }
+                                    }
+                                    UiStyle.MATERIAL3 -> {
+                                        SettingsSwitchRow(stringResource(R.string.theme_m3_outlined), prefs.m3OutlinedCards) {
+                                            update(prefs.copy(m3OutlinedCards = it))
+                                        }
+                                    }
+                                    UiStyle.NEUMORPHISM -> Unit
                                 }
                                 SettingsSwitchRow(stringResource(R.string.theme_motion), prefs.reducedMotion) {
                                     update(prefs.copy(reducedMotion = it))
                                 }
                             }
                         }
+                        Spacer(Modifier.height(20.dp).navigationBarsPadding())
                     }
                     R.string.overlay_title -> {
                         AppCard(Modifier.fillMaxWidth()) {
@@ -298,7 +393,7 @@ fun SettingsPage(
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                     Spacer(Modifier.height(4.dp))
-                                    Slider(
+                                    AppSlider(
                                         value = gainValue,
                                         onValueChange = { gainValue = it },
                                         onValueChangeFinished = { scope.launch { settingsStore.setAudioGain(gainValue) } },
@@ -315,7 +410,7 @@ fun SettingsPage(
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                     Spacer(Modifier.height(4.dp))
-                                    Slider(
+                                    AppSlider(
                                         value = micGainValue,
                                         onValueChange = { micGainValue = it },
                                         onValueChangeFinished = { scope.launch { settingsStore.setMicGain(micGainValue) } },
@@ -344,17 +439,17 @@ fun SettingsPage(
                                             .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        FilterChip(
+                                        AppFilterChip(
                                             selected = micMode == MicMode.PTT,
                                             onClick = { scope.launch { settingsStore.setMicMode(MicMode.PTT) } },
                                             label = { Text(stringResource(R.string.push_to_talk)) },
                                         )
-                                        FilterChip(
+                                        AppFilterChip(
                                             selected = micMode == MicMode.VAD,
                                             onClick = { scope.launch { settingsStore.setMicMode(MicMode.VAD) } },
                                             label = { Text(stringResource(R.string.mic_mode_vad)) },
                                         )
-                                        FilterChip(
+                                        AppFilterChip(
                                             selected = micMode == MicMode.OPEN,
                                             onClick = { scope.launch { settingsStore.setMicMode(MicMode.OPEN) } },
                                             label = { Text(stringResource(R.string.mic_mode_open)) },
@@ -367,7 +462,7 @@ fun SettingsPage(
                                             text = stringResource(R.string.vad_threshold, thresholdValue.roundToInt()),
                                             style = MaterialTheme.typography.bodySmall,
                                         )
-                                        Slider(
+                                        AppSlider(
                                             value = thresholdValue,
                                             onValueChange = { thresholdValue = it },
                                             onValueChangeFinished = {
@@ -400,13 +495,17 @@ fun SettingsPage(
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        OutlinedButton(
+                                        AppTonalButton(
                                             onClick = { exportIdentityLauncher.launch("ts6droid_identity.ini") },
                                             enabled = identityUid != null,
+                                            outlined = true,
                                         ) {
                                             Text(stringResource(R.string.identity_export))
                                         }
-                                        OutlinedButton(onClick = { importIdentityLauncher.launch(arrayOf("*/*")) }) {
+                                        AppTonalButton(
+                                            onClick = { importIdentityLauncher.launch(arrayOf("*/*")) },
+                                            outlined = true,
+                                        ) {
                                             Text(stringResource(R.string.identity_import))
                                         }
                                     }
@@ -503,7 +602,12 @@ fun SettingsPage(
                     else -> {
                         AppCard(Modifier.fillMaxWidth()) {
                             Column {
-                                SectionLink(AppIcons.Palette, R.string.app_theme, onSection)
+                                SectionLink(
+                                    icon = AppIcons.Palette,
+                                    label = R.string.app_theme,
+                                    open = onSection,
+                                    badge = stringResource(uiStyleLabelRes(prefs.style)),
+                                )
                                 SectionLink(AppIcons.Overlay, R.string.overlay_title, onSection)
                             }
                         }
@@ -531,8 +635,12 @@ fun SettingsPage(
                         }
                         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
                         Text("TS6 Droid v$version", Modifier.align(Alignment.CenterHorizontally),
-                            style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(86.dp).navigationBarsPadding())
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (LocalUiStyle.current == UiStyle.MATERIAL3) {
+                            Spacer(Modifier.height(16.dp))
+                        } else {
+                            Spacer(Modifier.height(86.dp).navigationBarsPadding())
+                        }
                     }
                 }
             }
@@ -541,17 +649,59 @@ fun SettingsPage(
 }
 
 @Composable
-private fun SectionLink(icon: ImageVector, label: Int, open: (Int) -> Unit) {
+private fun SectionLink(
+    icon: ImageVector,
+    label: Int,
+    open: (Int) -> Unit,
+    badge: String? = null,
+) {
+    val style = LocalUiStyle.current
+    val neu = LocalNeuPalette.current
+    val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clickable { open(label) }.heightIn(min = 58.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.primaryContainer,
-            androidx.compose.foundation.shape.RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        val iconShape = RoundedCornerShape(12.dp)
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .then(
+                    if (style == UiStyle.NEUMORPHISM && neu != null) {
+                        Modifier.neuSurface(neu, iconShape, NeuSurfaceStyle.Inset, elevation = 3.dp)
+                    } else {
+                        Modifier.background(colors.primaryContainer, iconShape)
+                    }
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                null,
+                Modifier.size(20.dp),
+                tint = if (style == UiStyle.MATERIAL3) colors.onPrimaryContainer else colors.primary,
+            )
         }
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Icon(Icons.AutoMirrored.Filled.NavigateNext, null, Modifier.size(18.dp))
+        if (badge != null) {
+            val badgeModifier = if (style == UiStyle.NEUMORPHISM && neu != null) {
+                Modifier
+                    .neuSurface(neu, CircleShape, NeuSurfaceStyle.Inset, elevation = 2.5.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            } else {
+                Modifier
+                    .background(colors.secondaryContainer, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            }
+            Box(badgeModifier) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (style == UiStyle.MATERIAL3) colors.onSecondaryContainer else colors.primary,
+                )
+            }
+        }
+        Icon(Icons.AutoMirrored.Filled.NavigateNext, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
     }
 }
 
@@ -562,29 +712,37 @@ private fun PreferenceSlider(label: Int, current: Int, range: IntRange, suffix: 
         Text(stringResource(label), Modifier.weight(1f))
         Text("${value.roundToInt()}$suffix", color = MaterialTheme.colorScheme.primary)
     }
-    Slider(value, onValueChange = { value = it }, onValueChangeFinished = { commit(value.roundToInt()) },
-        valueRange = range.first.toFloat()..range.last.toFloat())
+    AppSlider(
+        value = value,
+        onValueChange = { value = it },
+        onValueChangeFinished = { commit(value.roundToInt()) },
+        valueRange = range.first.toFloat()..range.last.toFloat(),
+    )
 }
 
 @Composable
 private fun OverlaySample() {
     val prefs = LocalAppearance.current
+    val style = LocalUiStyle.current
     var collapsed by remember(prefs.startCollapsed) { mutableStateOf(prefs.startCollapsed) }
+    val sampleRadius = if (style == UiStyle.MATERIAL3) 20.dp else prefs.radius.dp
     Box(
         Modifier.fillMaxWidth().height(184.dp).background(
             androidx.compose.ui.graphics.Brush.linearGradient(
                 listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surfaceContainerHighest),
             ),
-            androidx.compose.foundation.shape.RoundedCornerShape(prefs.radius.dp),
+            RoundedCornerShape(sampleRadius),
         ).padding(16.dp), contentAlignment = Alignment.CenterEnd,
     ) {
-        AppCard(Modifier.clickable { collapsed = !collapsed }.graphicsLayer { alpha = prefs.overlayOpacity / 100f },
-            shape = if (collapsed) CircleShape else androidx.compose.foundation.shape.RoundedCornerShape(prefs.radius.dp)) {
+        AppCard(
+            Modifier.clickable { collapsed = !collapsed }.graphicsLayer { alpha = prefs.overlayOpacity / 100f },
+            shape = if (collapsed) CircleShape else RoundedCornerShape(sampleRadius),
+        ) {
             if (collapsed) {
                 Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     contentAlignment = Alignment.Center) {
                     Icon(AppIcons.Headset, stringResource(R.string.overlay_preview), Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.primary)
+                        tint = if (style == UiStyle.MATERIAL3) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary)
                 }
             } else {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -616,20 +774,30 @@ private fun SettingsSectionTitle(text: String) {
 private fun SettingsSwitchRow(
     label: String,
     checked: Boolean,
+    subtitle: String? = null,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -770,11 +938,11 @@ private fun UpdateCheckRow(context: Context) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showUpdateDialog = false }) { Text(stringResource(R.string.update_later)) }
+                AppTextButton(onClick = { showUpdateDialog = false }) { Text(stringResource(R.string.update_later)) }
             },
             confirmButton = {
                 if (!isDownloading) {
-                    FilledTonalButton(onClick = {
+                    AppTonalButton(onClick = {
                         isDownloading = true
                         downloadError = null
                         downloadProgress = 0f
