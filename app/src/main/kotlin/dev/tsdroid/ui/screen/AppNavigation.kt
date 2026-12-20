@@ -27,14 +27,25 @@ internal fun pageExit(forward: Boolean): ExitTransition =
     }
 
 @Composable
-fun AppNavigation(openServerRequest: Int = 0) {
+fun AppNavigation(
+    pendingOpenServer: Boolean = false,
+    onOpenServerHandled: () -> Unit = {},
+) {
     val reduced = LocalAppearance.current.reducedMotion
     val navController = rememberNavController()
 
-    LaunchedEffect(openServerRequest) {
-        if (openServerRequest > 0 && TsConnectionService.instance?.hasActiveConnection() == true) {
-            navController.navigate("server?chat=false") { launchSingleTop = true }
+    LaunchedEffect(pendingOpenServer) {
+        if (!pendingOpenServer) return@LaunchedEffect
+        if (TsConnectionService.instance?.hasActiveConnection() == true) {
+            val currentRoute = navController.currentDestination?.route
+            if (currentRoute == null || !currentRoute.startsWith("server")) {
+                navController.navigate("server?chat=false") {
+                    popUpTo("connection") { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
         }
+        onOpenServerHandled()
     }
 
     // Back to the connection screen. It is deliberately kept on the back stack while a session is

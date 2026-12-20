@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.tsdroid.bridge.TsAddressResolver
 import dev.tsdroid.han.R
 import dev.tsdroid.service.TsConnectionService
 import dev.tsdroid.ui.component.AppBackground
@@ -611,6 +612,14 @@ fun ConnectionScreen(
                                         style = MaterialTheme.typography.titleLarge,
                                     )
 
+                                    val addressRequiresPortOption = !useCustomPort &&
+                                        address.isNotBlank() &&
+                                        TsAddressResolver.validateAndBuildAddress(
+                                            rawAddress = address,
+                                            useCustomPort = false,
+                                            rawPort = "",
+                                        ) == TsAddressResolver.AddressValidationResult.PortNotAllowedWithoutCustomOption
+
                                     OutlinedTextField(
                                         value = address,
                                         onValueChange = {
@@ -619,6 +628,10 @@ fun ConnectionScreen(
                                         },
                                         label = { Text(stringResource(R.string.server_address)) },
                                         placeholder = { Text(stringResource(R.string.server_address_placeholder)) },
+                                        isError = addressRequiresPortOption,
+                                        supportingText = if (addressRequiresPortOption) {
+                                            { Text(stringResource(R.string.error_port_requires_custom_option)) }
+                                        } else null,
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
                                         maxLines = 1,

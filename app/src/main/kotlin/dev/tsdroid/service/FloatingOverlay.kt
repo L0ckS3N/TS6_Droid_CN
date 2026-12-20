@@ -884,7 +884,13 @@ private fun MessagesList(messages: List<OverlayMessage>) {
                 .semantics { onLongClick(label) { copy(); true } }
                 .pointerInput(message) { detectTapGestures(onLongPress = { copy() }) }
                 .padding(horizontal = 12.dp, vertical = 5.dp)) {
-                val target = stringResource(if (message.privateChat) R.string.tab_private else R.string.tab_channel)
+                val target = stringResource(
+                    when (message.kind) {
+                        OverlayMessageKind.Channel -> R.string.tab_channel
+                        OverlayMessageKind.Private -> R.string.tab_private
+                        OverlayMessageKind.Poke -> R.string.poke_user
+                    },
+                )
                 Text(
                     text = "$target · ${message.sender}",
                     style = MaterialTheme.typography.labelSmall,

@@ -3,45 +3,52 @@ package dev.tsdroid.bridge
 import android.net.DnsResolver
 import android.os.CancellationSignal
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
-import java.net.URLEncoder
 import kotlin.coroutines.resume
+import kotlin.random.Random
 
 /**
- * Resolves TeamSpeak server addresses using Android's native DNS stack before handing off
- * to Rust tslib.
+ * Resolves TeamSpeak server addresses using Android's native [DnsResolver] stack before handing
+ * off to Rust `tslib`.
  *
- * Rust tsclientlib/hickory-resolver reads /etc/resolv.conf, which does not exist on Android,
- * causing SRV and domain lookups to fail (especially where 8.8.8.8 is unreachable).
+ * Rust `tsclientlib` / `hickory-resolver` reads `/etc/resolv.conf`, which does not exist on
+ * Android, causing SRV and domain lookups to fail. This resolver stays strictly on Android's
+ * system DNS stack (respecting active Wi-Fi / cellular / VPN / Private DNS without leaking
+ * hostnames to any hardcoded third-party DNS provider).
  *
- * Resolution order (matching official TeamSpeak client):
+ * Resolution order (matching TeamSpeak 3.1+ specification):
  * 1. Direct IP / IP:port -> returned immediately.
- * 2. host:port -> resolve host via system DNS -> ip:port.
- * 3. Bare domain -> _ts3._udp.<host> SRV -> TSDNS -> A/AAAA:9987 -> fallback to raw input.
+ * 2. `host:port` -> resolve `host` via system DNS -> `ip:port` (skips SRV & TSDNS).
+ * 3. Bare domain -> `_ts3._udp.<host>` SRV -> `_tsdns._tcp.<domain>` SRV + TSDNS -> A/AAAA:9987
+ *    (all DNS lookups run concurrently; no blind TCP probe to port 41144 when no `_tsdns._tcp`
+ *    SRV record exists) -> fallback to raw input (e.g. Server Nicknames).
  */
 object TsAddressResolver {
 
     private const val TAG = "TsAddressResolver"
     private const val DEFAULT_TS_PORT = 9987
-    private const val TSDNS_DEFAULT_PORT = 41144
     private const val CLASS_IN = 1
     private const val TYPE_SRV = 33
-    private const val TYPE_A = 1
     private const val DNS_TIMEOUT_MS = 4_000L
-    private const val TSDNS_TIMEOUT_MS = 2_500
+    private const val TSDNS_TOTAL_TIMEOUT_MS = 2_500L
+    private const val TSDNS_CONNECT_TIMEOUT_MS = 1_500
+    private const val TSDNS_READ_TIMEOUT_MS = 1_500
 
     data class SrvRecord(
         val priority: Int,
@@ -50,24 +57,69 @@ object TsAddressResolver {
         val target: String,
     )
 
+    sealed class AddressValidationResult {
+        data class Valid(val address: String) : AddressValidationResult()
+        data object EmptyHost : AddressValidationResult()
+        data object PortNotAllowedWithoutCustomOption : AddressValidationResult()
+        data object InvalidPort : AddressValidationResult()
+        data object InvalidAddress : AddressValidationResult()
+    }
+
     internal sealed class ParsedInput {
         data class DirectIp(val formatted: String) : ParsedInput()
         data class HostWithPort(val host: String, val port: Int) : ParsedInput()
         data class BareHost(val host: String) : ParsedInput()
+        data object Invalid : ParsedInput()
     }
 
-    suspend fun resolve(rawAddress: String): String = withContext(Dispatchers.IO) {
+    private sealed class InspectedAddress {
+        data class Parsed(
+            val host: String,
+            val explicitPort: Int?,
+            val isIpLiteral: Boolean,
+        ) : InspectedAddress()
+
+        data object Empty : InspectedAddress()
+        data object MalformedPort : InspectedAddress()
+        data object InvalidSyntax : InspectedAddress()
+    }
+
+    internal interface ResolverBackend {
+        suspend fun querySrv(srvName: String): List<SrvRecord>
+        suspend fun queryHostIp(host: String): String?
+        suspend fun queryTsdns(ip: String, port: Int, queryHost: String): String?
+    }
+
+    private object AndroidResolverBackend : ResolverBackend {
+        override suspend fun querySrv(srvName: String): List<SrvRecord> =
+            querySrvViaAndroidDnsResolver(srvName)
+
+        override suspend fun queryHostIp(host: String): String? =
+            queryHostIpViaAndroidDnsResolver(host)
+
+        override suspend fun queryTsdns(ip: String, port: Int, queryHost: String): String? =
+            queryTsdnsServer(ip, port, queryHost)
+    }
+
+    suspend fun resolve(rawAddress: String): String = resolve(rawAddress, AndroidResolverBackend)
+
+    internal suspend fun resolve(
+        rawAddress: String,
+        backend: ResolverBackend,
+        random: Random = Random.Default,
+    ): String = withContext(Dispatchers.IO) {
         val trimmed = rawAddress.trim()
         if (trimmed.isEmpty()) return@withContext trimmed
 
         when (val parsed = parseInput(trimmed)) {
+            is ParsedInput.Invalid -> trimmed
             is ParsedInput.DirectIp -> parsed.formatted
 
             is ParsedInput.HostWithPort -> {
-                val ip = resolveHostToIp(parsed.host)
+                val ip = resolveHostToIp(parsed.host, backend)
                 if (ip != null) {
                     formatHostPort(ip, parsed.port).also {
-                        Log.i(TAG, "Resolved '$trimmed' -> '$it'")
+                        logInfo("Resolved '$trimmed' -> '$it'")
                     }
                 } else {
                     trimmed
@@ -76,122 +128,207 @@ object TsAddressResolver {
 
             is ParsedInput.BareHost -> {
                 val host = parsed.host.trimEnd('.')
-                if (host.contains('.')) {
+                if (!host.contains('.')) {
+                    // Single-label host / TeamSpeak Server Nickname
+                    return@withContext trimmed
+                }
+
+                coroutineScope {
+                    val ts3SrvDeferred = async { backend.querySrv("_ts3._udp.$host") }
+                    val tsdnsSrvDeferred = async { resolveTsdnsSrvCandidates(host, backend, random) }
+                    val directIpDeferred = async { resolveHostToIp(host, backend) }
+
                     // 1. TeamSpeak SRV record: _ts3._udp.<host>
-                    resolveViaTs3Srv(host)?.let { resolved ->
-                        Log.i(TAG, "Resolved '$trimmed' via _ts3._udp SRV -> '$resolved'")
-                        return@withContext resolved
+                    val ts3Records = ts3SrvDeferred.await()
+                    if (ts3Records.isNotEmpty()) {
+                        for (record in orderSrvRecords(ts3Records, random)) {
+                            val target = record.target.trimEnd('.')
+                            if (target.isEmpty() || record.port !in 1..65535) continue
+                            val ip = resolveHostToIp(target, backend)
+                            if (ip != null) {
+                                tsdnsSrvDeferred.cancel()
+                                directIpDeferred.cancel()
+                                val resolved = formatHostPort(ip, record.port)
+                                logInfo("Resolved '$trimmed' via _ts3._udp SRV -> '$resolved'")
+                                return@coroutineScope resolved
+                            }
+                        }
                     }
 
-                    // 2. TSDNS (_tsdns._tcp.<domain> SRV or direct port 41144)
-                    resolveViaTsdns(host)?.let { resolved ->
-                        Log.i(TAG, "Resolved '$trimmed' via TSDNS -> '$resolved'")
-                        return@withContext resolved
+                    // 2. TSDNS via _tsdns._tcp.<domain> SRV only (TeamSpeak 3.1+ spec)
+                    val tsdnsCandidates = tsdnsSrvDeferred.await()
+                    for ((tsdnsHost, tsdnsPort) in tsdnsCandidates) {
+                        val tsdnsIp = resolveHostToIp(tsdnsHost, backend) ?: continue
+                        val response = backend.queryTsdns(tsdnsIp, tsdnsPort, host) ?: continue
+                        val parsedTsdns = parseTsdnsResponse(response) ?: continue
+                        val resolvedIp = resolveHostToIp(parsedTsdns.first, backend) ?: continue
+                        directIpDeferred.cancel()
+                        val resolved = formatHostPort(resolvedIp, parsedTsdns.second)
+                        logInfo("Resolved '$trimmed' via TSDNS -> '$resolved'")
+                        return@coroutineScope resolved
                     }
 
                     // 3. Direct A / AAAA record on default TS3 port 9987
-                    resolveHostToIp(host)?.let { ip ->
+                    directIpDeferred.await()?.let { ip ->
                         val resolved = formatHostPort(ip, DEFAULT_TS_PORT)
-                        Log.i(TAG, "Resolved '$trimmed' via A/AAAA -> '$resolved'")
-                        return@withContext resolved
+                        logInfo("Resolved '$trimmed' via A/AAAA -> '$resolved'")
+                        return@coroutineScope resolved
+                    }
+
+                    // 4. Fallback to original input
+                    trimmed
+                }
+            }
+        }
+    }
+
+    /**
+     * Validates user form input against the "Specify port (optional)" checkbox contract:
+     * - Unchecked (`useCustomPort == false`): explicit `:port` in the address field is rejected
+     *   so direct port connections cannot bypass the checkbox; bare hosts / IPs pass through for
+     *   automatic SRV / TSDNS / default-port resolution.
+     * - Checked (`useCustomPort == true`): requires a valid port (1–65535) and combines it with
+     *   the host for direct connection.
+     */
+    fun validateAndBuildAddress(
+        rawAddress: String,
+        useCustomPort: Boolean,
+        rawPort: String,
+    ): AddressValidationResult {
+        return when (val inspected = inspectAddressSyntax(rawAddress)) {
+            InspectedAddress.Empty -> AddressValidationResult.EmptyHost
+            InspectedAddress.MalformedPort -> AddressValidationResult.InvalidPort
+            InspectedAddress.InvalidSyntax -> AddressValidationResult.InvalidAddress
+            is InspectedAddress.Parsed -> {
+                if (!useCustomPort) {
+                    if (inspected.explicitPort != null) {
+                        AddressValidationResult.PortNotAllowedWithoutCustomOption
+                    } else {
+                        AddressValidationResult.Valid(inspected.host)
+                    }
+                } else {
+                    val portNum = rawPort.trim().toIntOrNull()
+                    if (portNum == null || portNum !in 1..65535) {
+                        AddressValidationResult.InvalidPort
+                    } else {
+                        AddressValidationResult.Valid(formatHostPort(inspected.host, portNum))
                     }
                 }
-
-                // 4. Fallback to original input (e.g., TeamSpeak Server Nicknames)
-                trimmed
             }
         }
     }
 
     internal fun parseInput(raw: String): ParsedInput {
-        val s = raw.trim()
+        return when (val inspected = inspectAddressSyntax(raw)) {
+            InspectedAddress.Empty,
+            InspectedAddress.MalformedPort,
+            InspectedAddress.InvalidSyntax -> ParsedInput.Invalid
 
-        // Bracketed IPv6: [::1]:9987 or [::1]
-        if (s.startsWith("[")) {
-            val closeIdx = s.indexOf(']')
-            if (closeIdx > 1) {
-                val ipv6 = s.substring(1, closeIdx)
-                val rest = s.substring(closeIdx + 1)
-                if (rest.startsWith(":")) {
-                    val port = rest.substring(1).toIntOrNull()
-                    if (port != null && port in 1..65535) {
-                        return ParsedInput.DirectIp("[$ipv6]:$port")
+            is InspectedAddress.Parsed -> {
+                when {
+                    inspected.isIpLiteral -> {
+                        val port = inspected.explicitPort ?: DEFAULT_TS_PORT
+                        ParsedInput.DirectIp(formatHostPort(inspected.host, port))
                     }
-                } else if (rest.isEmpty()) {
-                    return ParsedInput.DirectIp("[$ipv6]:$DEFAULT_TS_PORT")
+                    inspected.explicitPort != null -> {
+                        ParsedInput.HostWithPort(inspected.host, inspected.explicitPort)
+                    }
+                    else -> ParsedInput.BareHost(inspected.host)
                 }
+            }
+        }
+    }
+
+    private fun inspectAddressSyntax(raw: String): InspectedAddress {
+        val s = raw.trim()
+        if (s.isEmpty()) return InspectedAddress.Empty
+        if (s.any { it.isWhitespace() }) return InspectedAddress.InvalidSyntax
+
+        // Bracketed IPv6: [2001:db8::1] or [2001:db8::1]:9987
+        if (s.startsWith("[") || s.contains('[') || s.contains(']')) {
+            if (!s.startsWith("[")) return InspectedAddress.InvalidSyntax
+            val closeIdx = s.indexOf(']')
+            if (closeIdx <= 1) return InspectedAddress.InvalidSyntax
+            val inner = s.substring(1, closeIdx)
+            if (!isIpv6Literal(inner)) return InspectedAddress.InvalidSyntax
+            val rest = s.substring(closeIdx + 1)
+            return when {
+                rest.isEmpty() -> InspectedAddress.Parsed(
+                    host = inner,
+                    explicitPort = null,
+                    isIpLiteral = true,
+                )
+                rest.startsWith(":") -> {
+                    val portStr = rest.substring(1)
+                    val port = portStr.toIntOrNull()
+                    if (port != null && port in 1..65535 && portStr.all { it.isDigit() }) {
+                        InspectedAddress.Parsed(
+                            host = inner,
+                            explicitPort = port,
+                            isIpLiteral = true,
+                        )
+                    } else {
+                        InspectedAddress.MalformedPort
+                    }
+                }
+                else -> InspectedAddress.InvalidSyntax
             }
         }
 
         val firstColon = s.indexOf(':')
         val lastColon = s.lastIndexOf(':')
 
-        // Bare IPv6 without brackets (contains multiple colons)
+        // Multiple colons: must be a bare IPv6 literal without port
         if (firstColon != -1 && firstColon != lastColon) {
-            return ParsedInput.DirectIp("[$s]:$DEFAULT_TS_PORT")
-        }
-
-        // Single colon: host:port
-        if (firstColon > 0) {
-            val host = s.substring(0, firstColon).trim()
-            val port = s.substring(firstColon + 1).trim().toIntOrNull()
-            if (host.isNotEmpty() && port != null && port in 1..65535) {
-                return if (isIpv4Literal(host)) {
-                    ParsedInput.DirectIp("$host:$port")
-                } else {
-                    ParsedInput.HostWithPort(host, port)
-                }
+            return if (isIpv6Literal(s)) {
+                InspectedAddress.Parsed(
+                    host = s,
+                    explicitPort = null,
+                    isIpLiteral = true,
+                )
+            } else {
+                InspectedAddress.InvalidSyntax
             }
         }
 
-        // Bare IPv4
-        if (isIpv4Literal(s)) {
-            return ParsedInput.DirectIp("$s:$DEFAULT_TS_PORT")
+        // Single colon: host:port
+        if (firstColon >= 0) {
+            if (firstColon == 0) return InspectedAddress.InvalidSyntax
+            val host = s.substring(0, firstColon)
+            val portStr = s.substring(firstColon + 1)
+            val port = portStr.toIntOrNull()
+            return if (port != null && port in 1..65535 && portStr.all { it.isDigit() }) {
+                InspectedAddress.Parsed(
+                    host = host,
+                    explicitPort = port,
+                    isIpLiteral = isIpv4Literal(host),
+                )
+            } else {
+                InspectedAddress.MalformedPort
+            }
         }
 
-        return ParsedInput.BareHost(s)
+        return InspectedAddress.Parsed(
+            host = s,
+            explicitPort = null,
+            isIpLiteral = isIpv4Literal(s),
+        )
     }
 
     /**
-     * Splits an address string into (host, optionalPort) without inventing a default port.
+     * Splits an address string into `(host, optionalPort)` without inventing a default port.
      * Examples:
-     * - "skyloong.ts3.ren" -> ("skyloong.ts3.ren", null)
-     * - "129.204.36.45:3344" -> ("129.204.36.45", "3344")
-     * - "[2001:db8::1]:3344" -> ("2001:db8::1", "3344")
+     * - `"skyloong.ts3.ren"` -> `("skyloong.ts3.ren", null)`
+     * - `"129.204.36.45:3344"` -> `("129.204.36.45", "3344")`
+     * - `"[2001:db8::1]:3344"` -> `("2001:db8::1", "3344")`
      */
     fun splitHostAndPort(raw: String): Pair<String, String?> {
         val s = raw.trim()
         if (s.isEmpty()) return "" to null
-
-        if (s.startsWith("[")) {
-            val closeIdx = s.indexOf(']')
-            if (closeIdx > 1) {
-                val ipv6 = s.substring(1, closeIdx)
-                val rest = s.substring(closeIdx + 1)
-                if (rest.startsWith(":")) {
-                    val portNum = rest.substring(1).trim().toIntOrNull()
-                    if (portNum != null && portNum in 1..65535) {
-                        return ipv6 to portNum.toString()
-                    }
-                }
-                return ipv6 to null
-            }
+        return when (val inspected = inspectAddressSyntax(s)) {
+            is InspectedAddress.Parsed -> inspected.host to inspected.explicitPort?.toString()
+            else -> s to null
         }
-
-        val firstColon = s.indexOf(':')
-        val lastColon = s.lastIndexOf(':')
-        if (firstColon != -1 && firstColon != lastColon) {
-            // Bare IPv6 without port
-            return s to null
-        }
-        if (firstColon > 0) {
-            val host = s.substring(0, firstColon).trim()
-            val portNum = s.substring(firstColon + 1).trim().toIntOrNull()
-            if (host.isNotEmpty() && portNum != null && portNum in 1..65535) {
-                return host to portNum.toString()
-            }
-        }
-        return s to null
     }
 
     fun combineHostAndPort(rawHost: String, port: String?): String {
@@ -215,93 +352,147 @@ object TsAddressResolver {
         return true
     }
 
-    private fun formatHostPort(ip: String, port: Int): String {
-        val cleanIp = ip.substringBefore('%')
-        return if (cleanIp.contains(':') && !cleanIp.startsWith("[")) {
-            "[$cleanIp]:$port"
+    internal fun isIpv6Literal(host: String): Boolean {
+        if (host.isEmpty() || host.contains('[' ) || host.contains(']')) return false
+        val zoneIdx = host.indexOf('%')
+        val body = if (zoneIdx >= 0) {
+            val zone = host.substring(zoneIdx + 1)
+            if (zone.isEmpty() || zone.any { it.isWhitespace() }) return false
+            host.substring(0, zoneIdx)
         } else {
-            "$cleanIp:$port"
+            host
+        }
+        if (body.count { it == ':' } < 2) return false
+        if (body.contains(":::")) return false
+        // At most one "::" zero-compression sequence in a valid IPv6 literal
+        val firstDouble = body.indexOf("::")
+        if (firstDouble != -1 && body.indexOf("::", firstDouble + 2) != -1) return false
+        return body.all { ch ->
+            ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F' || ch == ':' || ch == '.'
         }
     }
 
-    private suspend fun resolveViaTs3Srv(host: String): String? {
-        val srvName = "_ts3._udp.$host"
-        val records = querySrvRecords(srvName)
-        if (records.isEmpty()) return null
+    private fun formatHostPort(hostOrIp: String, port: Int): String {
+        val clean = hostOrIp.substringBefore('%').removeSurrounding("[", "]")
+        return if (clean.contains(':')) {
+            "[$clean]:$port"
+        } else {
+            "$clean:$port"
+        }
+    }
 
-        val sorted = records.sortedWith(
-            compareBy<SrvRecord> { it.priority }.thenByDescending { it.weight }
-        )
-        for (record in sorted) {
-            val target = record.target.trimEnd('.')
-            if (target.isEmpty() || record.port !in 1..65535) continue
-            val ip = resolveHostToIp(target)
-            if (ip != null) {
-                return formatHostPort(ip, record.port)
+    internal fun tsdnsDomainCandidates(host: String): List<String> {
+        val labels = host.trim().trimEnd('.').split('.').filter { it.isNotEmpty() }
+        if (labels.size < 2) return emptyList()
+        return (0..labels.size - 2).map { startIdx ->
+            labels.subList(startIdx, labels.size).joinToString(".")
+        }
+    }
+
+    /**
+     * Orders SRV records per RFC 2782: ascending priority, and weighted random selection within
+     * each equal-priority group (weight 0 records still remain selectable after weighted ones).
+     */
+    internal fun orderSrvRecords(
+        records: List<SrvRecord>,
+        random: Random = Random.Default,
+    ): List<SrvRecord> {
+        if (records.size <= 1) return records
+        val result = ArrayList<SrvRecord>(records.size)
+        val grouped = records.groupBy { it.priority }.toSortedMap()
+        for ((_, group) in grouped) {
+            if (group.size == 1) {
+                result.add(group[0])
+                continue
             }
-        }
-        return null
-    }
-
-    private suspend fun resolveViaTsdns(host: String): String? {
-        val candidates = mutableListOf<Pair<String, Int>>()
-
-        // Look up _tsdns._tcp.<domain> SRV walking up parent domains
-        val labels = host.split('.')
-        for (startIdx in 0..maxOf(0, labels.size - 2)) {
-            val domain = labels.subList(startIdx, labels.size).joinToString(".")
-            val srvRecords = querySrvRecords("_tsdns._tcp.$domain")
-            if (srvRecords.isNotEmpty()) {
-                srvRecords
-                    .sortedWith(compareBy<SrvRecord> { it.priority }.thenByDescending { it.weight })
-                    .forEach { rec ->
-                        val target = rec.target.trimEnd('.')
-                        if (target.isNotEmpty() && rec.port in 1..65535) {
-                            candidates.add(target to rec.port)
+            val remaining = group.toMutableList()
+            while (remaining.isNotEmpty()) {
+                val totalWeight = remaining.sumOf { it.weight.coerceAtLeast(0) }
+                val pickedIdx = if (totalWeight <= 0) {
+                    0
+                } else {
+                    val threshold = random.nextInt(totalWeight) + 1
+                    var running = 0
+                    var chosen = remaining.lastIndex
+                    for (i in remaining.indices) {
+                        val w = remaining[i].weight.coerceAtLeast(0)
+                        if (w == 0) continue
+                        running += w
+                        if (running >= threshold) {
+                            chosen = i
+                            break
                         }
                     }
-                break
+                    chosen
+                }
+                result.add(remaining.removeAt(pickedIdx))
             }
         }
-
-        // Also try direct TSDNS on the target host's port 41144 if no SRV found
-        if (candidates.isEmpty()) {
-            candidates.add(host to TSDNS_DEFAULT_PORT)
-        }
-
-        for ((tsdnsHost, tsdnsPort) in candidates) {
-            val tsdnsIp = resolveHostToIp(tsdnsHost) ?: continue
-            val response = queryTsdnsServer(tsdnsIp, tsdnsPort, host) ?: continue
-            val parsed = parseTsdnsResponse(response) ?: continue
-            val resolvedIp = resolveHostToIp(parsed.first) ?: continue
-            return formatHostPort(resolvedIp, parsed.second)
-        }
-
-        return null
+        return result
     }
 
-    private fun queryTsdnsServer(ip: String, port: Int, queryHost: String): String? {
-        return try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(ip, port), TSDNS_TIMEOUT_MS)
-                socket.soTimeout = TSDNS_TIMEOUT_MS
-                val out = socket.getOutputStream()
-                out.write("$queryHost\r\n".toByteArray(Charsets.UTF_8))
-                out.flush()
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
-                val line = reader.readLine()?.trim()
-                if (line.isNullOrEmpty() || line.startsWith("404")) null else line
+    private suspend fun resolveTsdnsSrvCandidates(
+        host: String,
+        backend: ResolverBackend,
+        random: Random,
+    ): List<Pair<String, Int>> {
+        val domains = tsdnsDomainCandidates(host)
+        if (domains.isEmpty()) return emptyList()
+        val results = coroutineScope {
+            domains.map { domain ->
+                async { backend.querySrv("_tsdns._tcp.$domain") }
+            }.awaitAll()
+        }
+        val matching = results.firstOrNull { it.isNotEmpty() } ?: return emptyList()
+        return orderSrvRecords(matching, random).mapNotNull { rec ->
+            val target = rec.target.trimEnd('.')
+            if (target.isNotEmpty() && rec.port in 1..65535) target to rec.port else null
+        }
+    }
+
+    private suspend fun resolveHostToIp(host: String, backend: ResolverBackend): String? {
+        val clean = host.trim().trimEnd('.').removeSurrounding("[", "]")
+        if (clean.isEmpty()) return null
+        if (isIpv4Literal(clean)) return clean
+        if (isIpv6Literal(clean)) return clean
+        return backend.queryHostIp(clean)
+    }
+
+    private suspend fun queryTsdnsServer(ip: String, port: Int, queryHost: String): String? {
+        return withTimeoutOrNull(TSDNS_TOTAL_TIMEOUT_MS) {
+            val socket = Socket()
+            val handle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+                if (cause != null) runCatching { socket.close() }
             }
-        } catch (e: Exception) {
-            Log.d(TAG, "TSDNS query to $ip:$port for '$queryHost' failed: ${e.message}")
-            null
+            try {
+                socket.use { s ->
+                    s.connect(InetSocketAddress(ip, port), TSDNS_CONNECT_TIMEOUT_MS)
+                    s.soTimeout = TSDNS_READ_TIMEOUT_MS
+                    val out = s.getOutputStream()
+                    out.write("$queryHost\r\n".toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+                    val line = reader.readLine()?.trim()
+                    if (line.isNullOrEmpty() || line.startsWith("404")) null else line
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "TSDNS query to $ip:$port for '$queryHost' failed: ${e.message}")
+                null
+            } finally {
+                handle.dispose()
+            }
         }
     }
 
     internal fun parseTsdnsResponse(response: String): Pair<String, Int>? {
         val firstEntry = response.split(',').firstOrNull()?.trim() ?: return null
-        if (firstEntry.isEmpty() || firstEntry.startsWith("404")) return null
+        if (firstEntry.isEmpty() || firstEntry.startsWith("404") || firstEntry.equals("NORESPONSE", ignoreCase = true)) {
+            return null
+        }
         return when (val parsed = parseInput(firstEntry)) {
+            ParsedInput.Invalid -> null
             is ParsedInput.DirectIp -> {
                 val lastColon = parsed.formatted.lastIndexOf(':')
                 val hostPart = parsed.formatted.substring(0, lastColon).removeSurrounding("[", "]")
@@ -311,17 +502,6 @@ object TsAddressResolver {
             is ParsedInput.HostWithPort -> parsed.host to parsed.port
             is ParsedInput.BareHost -> parsed.host to DEFAULT_TS_PORT
         }
-    }
-
-    private suspend fun querySrvRecords(srvName: String): List<SrvRecord> {
-        // Primary: Android system DnsResolver.rawQuery (API 29+)
-        val systemRecords = querySrvViaAndroidDnsResolver(srvName)
-        if (systemRecords.isNotEmpty()) {
-            return systemRecords
-        }
-
-        // Secondary fallback: Aliyun Public DoH JSON (works in China and globally)
-        return querySrvViaAliyunDoH(srvName)
     }
 
     private suspend fun querySrvViaAndroidDnsResolver(srvName: String): List<SrvRecord> {
@@ -354,7 +534,7 @@ object TsAddressResolver {
                                 Log.d(TAG, "Android DnsResolver SRV error for '$srvName': ${error.message}")
                                 if (cont.isActive) cont.resume(emptyList())
                             }
-                        }
+                        },
                     )
                 } catch (e: Throwable) {
                     Log.w(TAG, "Android DnsResolver SRV call failed for '$srvName'", e)
@@ -364,103 +544,41 @@ object TsAddressResolver {
         } ?: emptyList()
     }
 
-    private fun querySrvViaAliyunDoH(srvName: String): List<SrvRecord> {
-        return try {
-            val encoded = URLEncoder.encode(srvName, "UTF-8")
-            val url = URL("https://dns.alidns.com/resolve?name=$encoded&type=SRV")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = DNS_TIMEOUT_MS.toInt()
-                readTimeout = DNS_TIMEOUT_MS.toInt()
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/dns-json")
-            }
-            try {
-                if (conn.responseCode != HttpURLConnection.HTTP_OK) return emptyList()
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                parseSrvFromDoHJson(body)
-            } finally {
-                conn.disconnect()
-            }
-        } catch (e: Exception) {
-            Log.d(TAG, "Aliyun DoH SRV fallback failed for '$srvName': ${e.message}")
-            emptyList()
-        }
-    }
+    private suspend fun queryHostIpViaAndroidDnsResolver(host: String): String? {
+        return withTimeoutOrNull(DNS_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                val cancelSignal = CancellationSignal()
+                cont.invokeOnCancellation { cancelSignal.cancel() }
 
-    private fun resolveHostToIp(host: String): String? {
-        val clean = host.trim().trimEnd('.')
-        if (clean.isEmpty()) return null
-        if (isIpv4Literal(clean)) return clean
-        if (clean.contains(':')) return clean.removeSurrounding("[", "]")
+                try {
+                    DnsResolver.getInstance().query(
+                        null,
+                        host,
+                        DnsResolver.FLAG_EMPTY,
+                        Dispatchers.IO.asExecutor(),
+                        cancelSignal,
+                        object : DnsResolver.Callback<List<InetAddress>> {
+                            override fun onAnswer(answer: List<InetAddress>, rcode: Int) {
+                                if (!cont.isActive) return
+                                val preferred = if (rcode == 0) {
+                                    answer.firstOrNull { it is Inet4Address } ?: answer.firstOrNull()
+                                } else {
+                                    null
+                                }
+                                cont.resume(preferred?.hostAddress?.takeIf { it.isNotBlank() })
+                            }
 
-        // Primary: Android system DNS (uses active Wi-Fi/5G/VPN resolver)
-        try {
-            val addresses = InetAddress.getAllByName(clean)
-            val preferred = addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull()
-            preferred?.hostAddress?.takeIf { it.isNotBlank() }?.let { return it }
-        } catch (e: Exception) {
-            Log.d(TAG, "InetAddress lookup failed for '$clean': ${e.message}")
-        }
-
-        // Secondary fallback: Aliyun DoH A record
-        return queryIpv4ViaAliyunDoH(clean)
-    }
-
-    private fun queryIpv4ViaAliyunDoH(host: String): String? {
-        return try {
-            val encoded = URLEncoder.encode(host, "UTF-8")
-            val url = URL("https://dns.alidns.com/resolve?name=$encoded&type=A")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = DNS_TIMEOUT_MS.toInt()
-                readTimeout = DNS_TIMEOUT_MS.toInt()
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/dns-json")
-            }
-            try {
-                if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val json = JSONObject(body)
-                if (json.optInt("Status", -1) != 0) return null
-                val answers = json.optJSONArray("Answer") ?: return null
-                for (i in 0 until answers.length()) {
-                    val ans = answers.optJSONObject(i) ?: continue
-                    if (ans.optInt("type", -1) == TYPE_A) {
-                        val data = ans.optString("data", "").trim()
-                        if (isIpv4Literal(data)) return data
-                    }
-                }
-                null
-            } finally {
-                conn.disconnect()
-            }
-        } catch (e: Exception) {
-            Log.d(TAG, "Aliyun DoH A lookup failed for '$host': ${e.message}")
-            null
-        }
-    }
-
-    internal fun parseSrvFromDoHJson(jsonText: String): List<SrvRecord> {
-        return try {
-            val json = JSONObject(jsonText)
-            if (json.optInt("Status", -1) != 0) return emptyList()
-            val answers = json.optJSONArray("Answer") ?: return emptyList()
-            val result = mutableListOf<SrvRecord>()
-            for (i in 0 until answers.length()) {
-                val ans = answers.optJSONObject(i) ?: continue
-                if (ans.optInt("type", -1) != TYPE_SRV) continue
-                val parts = ans.optString("data", "").trim().split(Regex("\\s+"))
-                if (parts.size < 4) continue
-                val priority = parts[0].toIntOrNull() ?: continue
-                val weight = parts[1].toIntOrNull() ?: continue
-                val port = parts[2].toIntOrNull() ?: continue
-                val target = parts[3].trimEnd('.')
-                if (port in 1..65535 && target.isNotEmpty() && target != ".") {
-                    result.add(SrvRecord(priority, weight, port, target))
+                            override fun onError(error: DnsResolver.DnsException) {
+                                Log.d(TAG, "Android DnsResolver A/AAAA error for '$host': ${error.message}")
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        },
+                    )
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Android DnsResolver A/AAAA call failed for '$host'", e)
+                    if (cont.isActive) cont.resume(null)
                 }
             }
-            result
-        } catch (_: Exception) {
-            emptyList()
         }
     }
 
@@ -495,11 +613,11 @@ object TsAddressResolver {
             val rdataEnd = rdataStart + rdLength
             if (rdataEnd > msg.size) return records
 
-            if (type == TYPE_SRV && rrClass == CLASS_IN && rdLength >= 6) {
+            if (type == TYPE_SRV && rrClass == CLASS_IN && rdLength > 6) {
                 val priority = readUint16(msg, rdataStart)
                 val weight = readUint16(msg, rdataStart + 2)
                 val port = readUint16(msg, rdataStart + 4)
-                val target = readDnsName(msg, rdataStart + 6)?.trimEnd('.')
+                val target = readDnsName(msg, rdataStart + 6, initialEndLimit = rdataEnd)?.trimEnd('.')
                 if (port in 1..65535 && !target.isNullOrEmpty() && target != ".") {
                     records.add(SrvRecord(priority, weight, port, target))
                 }
@@ -528,28 +646,35 @@ object TsAddressResolver {
         return -1
     }
 
-    private fun readDnsName(msg: ByteArray, start: Int): String? {
+    private fun readDnsName(msg: ByteArray, start: Int, initialEndLimit: Int = msg.size): String? {
         val labels = mutableListOf<String>()
         var pos = start
+        var limit = initialEndLimit.coerceAtMost(msg.size)
         var jumps = 0
-        while (pos < msg.size) {
+        val visitedPointers = mutableSetOf<Int>()
+        while (pos < limit) {
             val len = msg[pos].toInt() and 0xFF
             when {
                 len == 0 -> return labels.joinToString(".")
                 (len and 0xC0) == 0xC0 -> {
-                    if (pos + 1 >= msg.size || ++jumps > 16) return null
+                    if (pos + 1 >= limit || ++jumps > 16) return null
                     val ptr = ((len and 0x3F) shl 8) or (msg[pos + 1].toInt() and 0xFF)
-                    if (ptr >= msg.size) return null
+                    if (ptr >= msg.size || !visitedPointers.add(ptr)) return null
                     pos = ptr
+                    limit = msg.size
                 }
                 (len and 0xC0) != 0 -> return null
                 else -> {
-                    if (pos + 1 + len > msg.size) return null
+                    if (pos + 1 + len > limit) return null
                     labels.add(String(msg, pos + 1, len, Charsets.US_ASCII))
                     pos += 1 + len
                 }
             }
         }
         return null
+    }
+
+    private fun logInfo(message: String) {
+        runCatching { Log.i(TAG, message) }
     }
 }

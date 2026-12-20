@@ -133,7 +133,7 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setUseCustomPort(enabled: Boolean) {
         useCustomPort.value = enabled
-        if (enabled && port.value.isBlank()) {
+        if (enabled) {
             val (cleanHost, extractedPort) = TsAddressResolver.splitHostAndPort(address.value)
             if (extractedPort != null) {
                 address.value = cleanHost
@@ -143,17 +143,31 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun buildValidatedAddress(): String? {
-        val rawHost = address.value.trim()
-        if (rawHost.isEmpty()) return null
-        if (useCustomPort.value) {
-            val portNum = port.value.trim().toIntOrNull()
-            if (portNum == null || portNum !in 1..65535) {
-                _error.value = getApplication<Application>().getString(R.string.error_invalid_port)
-                return null
+        return when (
+            val result = TsAddressResolver.validateAndBuildAddress(
+                rawAddress = address.value,
+                useCustomPort = useCustomPort.value,
+                rawPort = port.value,
+            )
+        ) {
+            is TsAddressResolver.AddressValidationResult.Valid -> result.address
+            TsAddressResolver.AddressValidationResult.EmptyHost -> {
+                _error.value = getApplication<Application>().getString(R.string.error_address_required)
+                null
             }
-            return TsAddressResolver.combineHostAndPort(rawHost, portNum.toString())
+            TsAddressResolver.AddressValidationResult.PortNotAllowedWithoutCustomOption -> {
+                _error.value = getApplication<Application>().getString(R.string.error_port_requires_custom_option)
+                null
+            }
+            TsAddressResolver.AddressValidationResult.InvalidPort -> {
+                _error.value = getApplication<Application>().getString(R.string.error_invalid_port)
+                null
+            }
+            TsAddressResolver.AddressValidationResult.InvalidAddress -> {
+                _error.value = getApplication<Application>().getString(R.string.error_invalid_address)
+                null
+            }
         }
-        return rawHost
     }
 
     /**

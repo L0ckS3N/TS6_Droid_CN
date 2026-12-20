@@ -920,16 +920,24 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Send a TeamSpeak poke (`clientpoke`) with an optional message (up to 100 UTF-8 bytes).
+     * Send a TeamSpeak poke (`clientpoke`) with an optional message (up to 100 UTF-8 bytes),
+     * resolving the peer's live client ID by permanent UID so a reconnect cannot redirect a poke.
      *
-     * @return true if dispatched to an active connection, false if invalid or disconnected
+     * @return true if dispatched to an active connection, false if invalid, offline, or disconnected
      */
-    fun sendPoke(userId: Int, message: String): Boolean {
+    fun sendPoke(peerKey: String, message: String): Boolean {
         val normalized = PokeRules.normalizeMessage(message)
         if (!PokeRules.isValidMessage(normalized)) return false
         val client = tsClient ?: return false
         if (!client.isConnected) return false
-        client.sendPoke(userId, normalized)
+        val targetId = if (PrivateConversations.isLegacy(peerKey)) {
+            PrivateConversations.clientIdOf(peerKey)
+                ?.takeIf { id -> _rawUsers.value.any { it.id == id } }
+        } else {
+            _rawUsers.value.firstOrNull { it.uid == peerKey }?.id
+        } ?: return false
+        if (targetId == myClientId) return false
+        client.sendPoke(targetId, normalized)
         return true
     }
 

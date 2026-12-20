@@ -193,7 +193,9 @@
     <string name="me_sender">我</string>
     <string name="error_address_nickname_required">地址和昵称为必填项</string>
     <string name="error_address_required">请输入服务器地址</string>
+    <string name="error_invalid_address">请输入有效的服务器地址</string>
     <string name="error_invalid_port">请输入有效端口（1-65535）</string>
+    <string name="error_port_requires_custom_option">未勾选「指定端口」时请勿在地址中填写端口</string>
     <string name="error_nickname_too_short">昵称至少需要3个字符</string>
     <string name="connection_failed">连接失败</string>
     <string name="browse_failed">浏览频道失败</string>
@@ -308,7 +310,6 @@
     <string name="poke_message_hint">最多 100 字节（UTF-8），可留空直接发送</string>
     <string name="poke_message_too_long">超出 100 字节上限</string>
     <string name="poke_send">戳一下</string>
-    <string name="poke_sent_toast">已戳一下 %1$s</string>
     <string name="poke_received_title">%1$s 戳了你</string>
     <string name="poke_received_empty_message">戳了你一下</string>
     <string name="poke_acknowledge">知道了</string>

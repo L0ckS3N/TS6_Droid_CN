@@ -1,14 +1,5 @@
 package dev.tsdroid.ui.component
 
-import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioManager
-import android.media.RingtoneManager
-import android.os.Build
-import android.os.VibrationAttributes
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -192,56 +183,4 @@ fun IncomingPokeDialog(
             }
         },
     )
-}
-
-/**
- * Short double-tap vibration + default notification tone for an incoming foreground poke,
- * respecting the system ringer mode (silent mode produces neither sound nor vibration).
- */
-@Suppress("DEPRECATION")
-internal fun triggerPokeAlert(context: Context) {
-    val audioManager = context.getSystemService(AudioManager::class.java)
-    val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
-    if (ringerMode == AudioManager.RINGER_MODE_SILENT) return
-
-    runCatching {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            context.getSystemService(Vibrator::class.java)
-        }
-        if (vibrator != null && vibrator.hasVibrator()) {
-            val effect = VibrationEffect.createWaveform(longArrayOf(0L, 60L, 70L, 60L), -1)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                vibrator.vibrate(
-                    effect,
-                    VibrationAttributes.Builder()
-                        .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
-                        .build(),
-                )
-            } else {
-                vibrator.vibrate(
-                    effect,
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
-            }
-        }
-    }
-
-    if (ringerMode == AudioManager.RINGER_MODE_NORMAL &&
-        (audioManager?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1) > 0
-    ) {
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return@runCatching
-            val ringtone = RingtoneManager.getRingtone(context, uri) ?: return@runCatching
-            ringtone.audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            ringtone.play()
-        }
-    }
 }

@@ -194,7 +194,9 @@
     <string name="me_sender">Me</string>
     <string name="error_address_nickname_required">Address and nickname are required</string>
     <string name="error_address_required">Server address is required</string>
+    <string name="error_invalid_address">Please enter a valid server address</string>
     <string name="error_invalid_port">Please enter a valid port (1–65535)</string>
+    <string name="error_port_requires_custom_option">Remove the port from the address or check \"Specify port\"</string>
     <string name="error_nickname_too_short">Nickname must be at least 3 characters long</string>
     <string name="connection_failed">Connection failed</string>
     <string name="browse_failed">Failed to browse channels</string>
@@ -309,7 +311,6 @@
     <string name="poke_message_hint">Up to 100 UTF-8 bytes; leave blank to send directly</string>
     <string name="poke_message_too_long">Exceeds the 100-byte limit</string>
     <string name="poke_send">Poke</string>
-    <string name="poke_sent_toast">Poked %1$s</string>
     <string name="poke_received_title">%1$s poked you</string>
     <string name="poke_received_empty_message">Poked you</string>
     <string name="poke_acknowledge">Got it</string>

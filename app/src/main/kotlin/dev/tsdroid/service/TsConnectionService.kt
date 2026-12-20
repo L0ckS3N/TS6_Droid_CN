@@ -12,6 +12,9 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
@@ -19,6 +22,10 @@ import android.os.IBinder
 import android.os.LocaleList
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -148,6 +155,9 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         /** Poke notifications get unique ids above the fixed connection one. */
         private const val POKE_NOTIFICATION_BASE_ID = 1000
 
+        /** Prevent rapid poke bursts from stacking overlapping foreground ringtones. */
+        private const val POKE_ALERT_DEBOUNCE_MS = 1_000L
+
         @Volatile var instance: TsConnectionService? = null
             private set
 
@@ -234,6 +244,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
     @Volatile private var appLanguageTag: String? = null
     private val pokeNotificationSeq = AtomicInteger(0)
     private val activePokeNotificationIds = Collections.synchronizedSet(mutableSetOf<Int>())
+    private var lastForegroundPokeAlertAt = -POKE_ALERT_DEBOUNCE_MS
     /** The user's "启用悬浮窗" setting, mirrored here so the service can act on changes. */
     private var overlayEnabled = false
     /** Messages that arrived while the app was away, shown as a badge on the bubble. */
@@ -448,10 +459,35 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
             )
         }.launchIn(serviceScope)
 
-        // Incoming pokes trigger a high-priority notification whenever ServerScreen is not
-        // actively on screen (app in background, or user navigated to Home / Settings).
+        // Single decision point for every incoming poke:
+        // - While the floating overlay is visible in the background, feed OverlayChat so the
+        //   bubble badge and overlay chat tab react identically to incoming text messages.
+        // - Play the short in-app alert ONLY when the user is already viewing ServerScreen (or
+        //   actively reading the overlay chat tab); otherwise post a system notification so the
+        //   two paths are mutually exclusive and never double-buzz when opening a notification.
         tsClient.pokeEvents.onEach { poke ->
-            if (!appInForeground || !serverScreenVisible) {
+            val readingOverlayChat = !appInForeground &&
+                overlayView != null &&
+                isOverlayExpanded &&
+                overlayList == OverlayView.Chat
+            if (!appInForeground && overlayView != null) {
+                val strings = localizedNotificationContext()
+                val senderFallback = if (poke.pokerId > 0) {
+                    strings.getString(R.string.user_fallback, poke.pokerId)
+                } else {
+                    strings.getString(R.string.unknown_sender)
+                }
+                overlayChat = overlayChat.receivePoke(
+                    poke = poke,
+                    myId = tsClient.clientId,
+                    senderFallback = senderFallback,
+                    emptyTextFallback = strings.getString(R.string.poke_received_empty_message),
+                    reading = readingOverlayChat,
+                )
+            }
+            if ((appInForeground && serverScreenVisible) || readingOverlayChat) {
+                triggerForegroundPokeAlertIfDue()
+            } else {
                 postPokeNotification(poke)
             }
         }.launchIn(serviceScope)
@@ -1177,8 +1213,69 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         }
     }
 
+    private fun triggerForegroundPokeAlertIfDue() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastForegroundPokeAlertAt < POKE_ALERT_DEBOUNCE_MS) return
+        lastForegroundPokeAlertAt = now
+        serviceScope.launch(Dispatchers.Default) {
+            triggerForegroundPokeAlert()
+        }
+    }
+
+    /**
+     * Short double-tap vibration + default notification tone for an incoming in-app poke,
+     * respecting the system ringer mode (silent mode produces neither sound nor vibration).
+     */
+    @Suppress("DEPRECATION")
+    private fun triggerForegroundPokeAlert() {
+        val audioManager = getSystemService(AudioManager::class.java)
+        val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        if (ringerMode == AudioManager.RINGER_MODE_SILENT) return
+
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                getSystemService(Vibrator::class.java)
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                val effect = VibrationEffect.createWaveform(longArrayOf(0L, 60L, 70L, 60L), -1)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    vibrator.vibrate(
+                        effect,
+                        VibrationAttributes.Builder()
+                            .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
+                            .build(),
+                    )
+                } else {
+                    vibrator.vibrate(
+                        effect,
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                }
+            }
+        }
+
+        if (ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+            (audioManager?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1) > 0
+        ) {
+            runCatching {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return@runCatching
+                val ringtone = RingtoneManager.getRingtone(this, uri) ?: return@runCatching
+                ringtone.audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                ringtone.play()
+            }
+        }
+    }
+
     private fun localizedNotificationContext(): Context {
-        val tag = appLanguageTag ?: return this
+        val tag = appLanguageTag ?: TsDroidApp.preloadedLanguage() ?: return this
         return runCatching {
             val locale = Locale.forLanguageTag(tag)
             val configuration = Configuration(resources.configuration)
@@ -1593,7 +1690,10 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
                             view = overlayList,
                             onViewChange = {
                                 overlayList = it
-                                if (it == OverlayView.Chat) overlayChat = overlayChat.copy(unread = 0)
+                                if (it == OverlayView.Chat) {
+                                    overlayChat = overlayChat.copy(unread = 0)
+                                    cancelPokeNotifications()
+                                }
                             },
                             onToggleExpand = { toggleOverlayExpanded() },
                             onDrag = { dx, dy -> moveOverlayBy(dx, dy) },
