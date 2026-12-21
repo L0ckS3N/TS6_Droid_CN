@@ -1,0 +1,190 @@
+diff --git a/crates/tslib-core/src/client.rs b/crates/tslib-core/src/client.rs
+index 80895a7..c942a5b 100644
+--- a/crates/tslib-core/src/client.rs
++++ b/crates/tslib-core/src/client.rs
+@@ -802,6 +802,11 @@ impl Client {
+ 
+                     self.server_state.users.insert(user.id, user.clone());
+ 
++                    if self.client_id == Some(user.id) {
++                        self.channel_id = Some(user.channel_id);
++                        self.pending_move = None;
++                    }
++
+                     if from_channel != user.channel_id {
+                         info!("User {} moved from channel {} to {}", user.nickname, from_channel, user.channel_id);
+                         return Some(Event::UserMoved {
+@@ -1312,44 +1317,61 @@ impl Client {
+         &mut self,
+         channel_id: u64,
+         password: Option<String>,
++    ) -> Result<()> {
++        let our_client_id = {
++            let con = self
++                .connection
++                .as_ref()
++                .ok_or(ConnectionError::NotConnected)?;
++            con.get_state()
++                .map_err(|e| Error::Internal(e.to_string()))?
++                .own_client
++                .0
++        };
++        self.move_client_with_password(our_client_id, channel_id, password)
++    }
++
++    /// Move any client (self or another user) to a channel
++    pub fn move_client(&mut self, client_id: u16, channel_id: u64) -> Result<()> {
++        self.move_client_with_password(client_id, channel_id, None)
++    }
++
++    /// Move any client (self or another user) to a channel with optional password
++    pub fn move_client_with_password(
++        &mut self,
++        client_id: u16,
++        channel_id: u64,
++        password: Option<String>,
+     ) -> Result<()> {
+         let con = self
+             .connection
+             .as_mut()
+             .ok_or(ConnectionError::NotConnected)?;
+ 
+-        // Get our client ID from the state
+         let our_client_id = con
+             .get_state()
+             .map_err(|e| Error::Internal(e.to_string()))?
+             .own_client;
+ 
+-        debug!("Moving client {} to channel {}", our_client_id.0, channel_id);
+-
+-        // Create the clientmove command
+-        let mut cmd = OutCommand::new(
+-            Direction::C2S,
+-            Flags::empty(),
+-            PacketType::Command,
+-            "clientmove",
+-        );
+-        cmd.write_arg("clid", &our_client_id.0);
+-        cmd.write_arg("cid", &channel_id);
++        debug!("Moving client {} to channel {}", client_id, channel_id);
+ 
+-        // Add password if provided
+-        if let Some(pwd) = password {
+-            let encoded_pwd = tsproto_types::crypto::encode_password(pwd.as_bytes());
+-            cmd.write_arg("cpw", &encoded_pwd);
+-        }
++        let cmd = build_client_move_command(client_id, channel_id, password.as_deref());
+ 
+         // Send the command using OutCommandExt trait
+         cmd.send(con)
+             .map_err(|e| Error::Internal(e.to_string()))?;
+ 
+-        // Remembered so an "invalid channel password" answer can be tied back to
+-        // this move (and only this one).
+-        self.pending_move = Some((channel_id, Instant::now()));
+-        self.channel_id = Some(channel_id);
++        if client_id == our_client_id.0 {
++            // Remembered so an "invalid channel password" answer can be tied back to
++            // this move (and only this one).
++            self.pending_move = Some((channel_id, Instant::now()));
++            self.channel_id = Some(channel_id);
++        } else {
++            // Moving another user must not corrupt our own channel_id, and clearing
++            // any prior self-move window prevents an insufficient-permission reply
++            // from being mistaken for a channel password demand on ourselves.
++            self.pending_move = None;
++        }
+         Ok(())
+     }
+ 
+@@ -1891,6 +1913,29 @@ impl Client {
+     }
+ }
+ 
++/// Build a TS3 `clientmove` command for any client (`clid`) and target channel (`cid`).
++fn build_client_move_command(
++    client_id: u16,
++    channel_id: u64,
++    password: Option<&str>,
++) -> OutCommand {
++    let mut cmd = OutCommand::new(
++        Direction::C2S,
++        Flags::empty(),
++        PacketType::Command,
++        "clientmove",
++    );
++    cmd.write_arg("clid", &client_id);
++    cmd.write_arg("cid", &channel_id);
++
++    if let Some(pwd) = password {
++        let encoded_pwd = tsproto_types::crypto::encode_password(pwd.as_bytes());
++        cmd.write_arg("cpw", &encoded_pwd);
++    }
++
++    cmd
++}
++
+ /// Convert tsclientlib CodecType to our AudioCodec
+ fn codec_type_to_audio_codec(codec: CodecType) -> AudioCodec {
+     match codec {
+@@ -2284,3 +2329,24 @@ mod away_status_tests {
+         assert_eq!(normalize_away_message(true, Some("")), None);
+     }
+ }
++
++#[cfg(test)]
++mod move_client_tests {
++    use super::build_client_move_command;
++
++    #[test]
++    fn clientmove_without_password_encodes_target_clid_and_cid() {
++        let cmd = build_client_move_command(42, 7, None);
++        let wire = std::str::from_utf8(cmd.0.content()).expect("utf8 command");
++        assert_eq!(wire, "clientmove clid=42 cid=7");
++    }
++
++    #[test]
++    fn clientmove_with_password_appends_hashed_cpw() {
++        let cmd = build_client_move_command(99, 12, Some("secret"));
++        let wire = std::str::from_utf8(cmd.0.content()).expect("utf8 command");
++        let expected_hash = tsproto_types::crypto::encode_password(b"secret");
++        assert!(wire.starts_with("clientmove clid=99 cid=12 cpw="), "wire={wire}");
++        assert!(wire.contains(&expected_hash.replace('/', "\\/")) || wire.ends_with(&expected_hash), "wire={wire}");
++    }
++}
+diff --git a/crates/tslib-jni/src/client.rs b/crates/tslib-jni/src/client.rs
+index 7288b5e..cc045b9 100644
+--- a/crates/tslib-jni/src/client.rs
++++ b/crates/tslib-jni/src/client.rs
+@@ -601,6 +601,31 @@ pub extern "system" fn Java_dev_tslib_Client_nativeMoveToChannel(
+     );
+ }
+ 
++/// `Client.moveClient(userId, channelId, password)` — move any client (self or
++/// another user) to a target channel; password may be null.
++#[unsafe(no_mangle)]
++pub extern "system" fn Java_dev_tslib_Client_nativeMoveClient(
++    mut env: JNIEnv,
++    _class: JClass,
++    ptr: jlong,
++    user_id: jint,
++    channel_id: jlong,
++    password: JString,
++) {
++    let Ok(client_id) = u16::try_from(user_id) else {
++        throw_tslib_exception(&mut env, &format!("Invalid client ID: {user_id}"));
++        return;
++    };
++    let password = get_string(&mut env, &password);
++    let handle = ptr_to_handle(ptr);
++    to_jni_result(
++        &mut env,
++        handle
++            .client
++            .move_client_with_password(client_id, channel_id as u64, password),
++    );
++}
++
+ /// `Client.getNetworkStats()` — returns `double[]` of
+ /// `{rttMs, rttDevMs, packetLoss, packetLossIn, bytesRecvPerSec, bytesSentPerSec, lossObservedTotal}`
+ /// or null while not connected.

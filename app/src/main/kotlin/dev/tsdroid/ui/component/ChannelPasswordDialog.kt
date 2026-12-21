@@ -32,12 +32,14 @@ fun ChannelPasswordDialog(
     channelName: String,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+    title: String? = null,
+    confirmLabel: String? = null,
 ) {
     var password by remember { mutableStateOf("") }
 
     GlassDialog(
         onDismissRequest = onDismiss,
-        title = stringResource(R.string.channel_password_title, channelName),
+        title = title ?: stringResource(R.string.channel_password_title, channelName),
         body = {
             AppTextField(
                 value = password,
@@ -60,7 +62,7 @@ fun ChannelPasswordDialog(
                 onClick = { onConfirm(password) },
                 enabled = password.isNotEmpty(),
             ) {
-                Text(stringResource(R.string.channel_join))
+                Text(confirmLabel ?: stringResource(R.string.channel_join))
             }
         },
     )

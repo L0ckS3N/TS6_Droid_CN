@@ -316,4 +316,12 @@
     <string name="poke_acknowledge">Got it</string>
     <string name="poke_back">Poke back</string>
     <string name="poke_dismiss_all">Dismiss all (%1$d)</string>
+
+    <!-- Drag to move user -->
+    <string name="move_user_drag_hint">Drag onto a channel and release to move</string>
+    <string name="move_user_drop_to">Release to move to %1$s</string>
+    <string name="move_user_drop_here">Drop here</string>
+    <string name="move_user_current_channel">Current channel</string>
+    <string name="move_user_password_title">Move %1$s to %2$s</string>
+    <string name="move_user_confirm">Move</string>
 </resources>

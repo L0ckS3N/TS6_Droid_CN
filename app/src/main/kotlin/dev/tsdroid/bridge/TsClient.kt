@@ -194,6 +194,8 @@ class TsClient {
     private val _channelsNeedingPassword = MutableStateFlow<Set<Long>>(emptySet())
     private val _passwordRequiredFor = MutableStateFlow<Long?>(null)
     private val passwordGate = ChannelPasswordGate()
+    private val _moveClientPasswordRequired = MutableStateFlow<PendingMoveClient?>(null)
+    private val moveClientPasswordGate = MoveClientPasswordGate()
 
     val isConnected: Boolean
         get() = _state.value == ConnectionState.CONNECTED
@@ -469,8 +471,22 @@ class TsClient {
             }
             "command_error" -> {
                 val message = event.data["message"] as? String ?: return
-                Log.w(TAG, "Command error: $message")
-                _commandErrors.tryEmit(message)
+                val errorId = (event.data["error_id"] as? Number)?.toInt()
+                Log.w(TAG, "Command error (id=$errorId): $message")
+                val movePasswordPrompt = moveClientPasswordGate.onCommandError(
+                    errorId = errorId,
+                    message = message,
+                    now = SystemClock.elapsedRealtime(),
+                )
+                if (movePasswordPrompt != null) {
+                    val (request, suppressToast) = movePasswordPrompt
+                    _moveClientPasswordRequired.value = request
+                    if (!suppressToast) {
+                        _commandErrors.tryEmit(message)
+                    }
+                } else {
+                    _commandErrors.tryEmit(message)
+                }
                 // The server's flood protection rejects commands for a while
                 // once tripped, so a status change queued just before that would
                 // otherwise be lost silently.
@@ -527,6 +543,9 @@ class TsClient {
                 }
             }
             if (_passwordRequiredFor.value == current) _passwordRequiredFor.value = null
+            moveClientPasswordGate.clearIfArrived { uid ->
+                _users.value.find { it.id == uid }?.channelId
+            }
             if (prompt != null) {
                 if (_channels.value.any { it.id == prompt && it.hasPassword }) {
                     _channelsNeedingPassword.value = _channelsNeedingPassword.value + prompt
@@ -577,6 +596,8 @@ class TsClient {
         _channelsNeedingPassword.value = emptySet()
         passwordGate.movingTo(null, 0L)
         _passwordRequiredFor.value = null
+        moveClientPasswordGate.clear()
+        _moveClientPasswordRequired.value = null
     }
 
     private fun closeClient(c: Client, reason: String) {
@@ -792,8 +813,32 @@ class TsClient {
         Log.i(TAG, "moveToChannel($channelId, password=${if (password == null) "none" else "***"})")
         launchNativeCommand("moveToChannel") {
             _passwordRequiredFor.value = null
+            moveClientPasswordGate.clear()
             this.moveToChannel(channelId, password)
             passwordGate.movingTo(channelId, SystemClock.elapsedRealtime())
+        }
+    }
+
+    /**
+     * Move any user (self or another member) to [channelId]. Moving ourselves
+     * routes through [moveToChannel] so self-channel password gating stays unified.
+     */
+    fun moveClient(userId: Int, channelId: Long, password: String? = null) {
+        if (userId == cachedClientId) {
+            moveToChannel(channelId, password)
+            return
+        }
+        Log.i(TAG, "moveClient(userId=$userId, channelId=$channelId, password=${if (password == null) "none" else "***"})")
+        launchNativeCommand("moveClient") {
+            _moveClientPasswordRequired.value = null
+            passwordGate.movingTo(null, 0L)
+            moveClientPasswordGate.moving(
+                userId = userId,
+                channelId = channelId,
+                withPassword = password != null,
+                now = SystemClock.elapsedRealtime(),
+            )
+            this.moveClient(userId, channelId, password)
         }
     }
 
@@ -803,8 +848,15 @@ class TsClient {
     /** Channel the server just refused for lack of a password; UI clears it. */
     val passwordRequiredFor: StateFlow<Long?> = _passwordRequiredFor.asStateFlow()
 
+    /** Pending move-other-user request whose target channel demanded a password. */
+    val moveClientPasswordRequired: StateFlow<PendingMoveClient?> = _moveClientPasswordRequired.asStateFlow()
+
     fun clearPasswordRequired() {
         _passwordRequiredFor.value = null
+    }
+
+    fun clearMoveClientPasswordRequired() {
+        _moveClientPasswordRequired.value = null
     }
 
     fun sendAudio(data: ByteArray, codec: Int) {

@@ -17,6 +17,7 @@ import dev.tsdroid.bridge.encodeAvatar
 import dev.tsdroid.bridge.FileCache
 import dev.tsdroid.bridge.IconCache
 import dev.tsdroid.bridge.MicMode
+import dev.tsdroid.bridge.PendingMoveClient
 import dev.tsdroid.bridge.TsClient
 import dev.tsdroid.bridge.TsFileEntry
 import dev.tsdroid.bridge.VadGate
@@ -36,6 +37,7 @@ import dev.tsdroid.service.ReconnectStatus
 import dev.tsdroid.service.TsConnectionService
 import dev.tsdroid.service.WhisperManager
 import dev.tsdroid.service.WhisperTargets
+import dev.tsdroid.ui.component.parseSpacer
 import dev.tslib.Channel
 import dev.tslib.ConnectionState
 import dev.tslib.Event
@@ -279,6 +281,7 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
     // channel passwords) never see a prompt at all.
     private val _channelsNeedingPassword = MutableStateFlow<Set<Long>>(emptySet())
     private val _passwordRequiredFor = MutableStateFlow<Long?>(null)
+    private val _moveClientPasswordRequired = MutableStateFlow<PendingMoveClient?>(null)
 
     private val _avatars = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val avatars: StateFlow<Map<String, ImageBitmap>> = _avatars.asStateFlow()
@@ -509,6 +512,11 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
                 // Newest "this channel wants its password" answer
                 service.tsClient.passwordRequiredFor.collect { id ->
                     _passwordRequiredFor.value = id
+                }
+            }
+            viewModelScope.launch {
+                service.tsClient.moveClientPasswordRequired.collect { req ->
+                    _moveClientPasswordRequired.value = req
                 }
             }
             viewModelScope.launch {
@@ -975,15 +983,47 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
         tsClient?.moveToChannel(channelId, password)
     }
 
+    /**
+     * Move [userId] (self or another user) into [channelId], matching the desktop
+     * client's drag-to-channel action. Returns true if the move command was dispatched.
+     */
+    fun moveUserToChannel(userId: Int, channelId: Long, password: String? = null): Boolean {
+        val client = tsClient ?: return false
+        if (!client.isConnected) return false
+        val targetChannel = _channels.value.find { it.id == channelId } ?: return false
+        if (parseSpacer(targetChannel.name) != null) return false
+        val targetUser = _rawUsers.value.find { it.id == userId } ?: return false
+        if (targetUser.channelId == channelId) return false
+        Log.d(
+            "ChannelDrag",
+            "moveUserToChannel userId=$userId fromCh=${targetUser.channelId} toCh=$channelId self=${userId == myClientId}",
+        )
+        if (userId == myClientId) {
+            client.moveToChannel(channelId, password)
+        } else {
+            client.moveClient(userId, channelId, password)
+        }
+        return true
+    }
+
     /** Channels that already refused a password-less move in this session. */
     val channelsNeedingPassword: StateFlow<Set<Long>> = _channelsNeedingPassword.asStateFlow()
 
     /** Channel the server just refused for lack of a password (UI clears it). */
     val passwordRequiredFor: StateFlow<Long?> = _passwordRequiredFor.asStateFlow()
 
+    /** Pending move-other-user request whose target channel demanded a password. */
+    val moveClientPasswordRequired: StateFlow<PendingMoveClient?> =
+        _moveClientPasswordRequired.asStateFlow()
+
     fun clearPasswordRequired() {
         _passwordRequiredFor.value = null
         tsClient?.clearPasswordRequired()
+    }
+
+    fun clearMoveClientPasswordRequired() {
+        _moveClientPasswordRequired.value = null
+        tsClient?.clearMoveClientPasswordRequired()
     }
 
     // ── 密聊 (whisper) ──────────────────────────────────────────

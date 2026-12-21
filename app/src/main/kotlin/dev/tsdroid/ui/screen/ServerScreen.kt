@@ -122,6 +122,7 @@ fun ServerScreen(
     // once next time), and the newest such demand from the server.
     val channelsNeedingPassword by viewModel.channelsNeedingPassword.collectAsStateWithLifecycle()
     val passwordRequiredFor by viewModel.passwordRequiredFor.collectAsStateWithLifecycle()
+    val moveClientPasswordRequired by viewModel.moveClientPasswordRequired.collectAsStateWithLifecycle()
     val channelIcons by viewModel.channelIcons.collectAsStateWithLifecycle()
     val userAvatars by viewModel.avatars.collectAsStateWithLifecycle()
     val serverInfo by viewModel.serverInfo.collectAsStateWithLifecycle()
@@ -192,6 +193,8 @@ fun ServerScreen(
     var whisperSheetOpen by remember { mutableStateOf(false) }
     // Channel waiting for its password (TS3 refuses the move without it).
     var channelPasswordTarget by remember { mutableStateOf<dev.tslib.Channel?>(null) }
+    // Other-user move waiting for the target channel's password (when mover lacks ignore_password).
+    var moveClientPasswordTarget by remember { mutableStateOf<Pair<User, Channel>?>(null) }
     // Temporary-nickname dialog (own row's panel → 修改临时昵称).
     var nicknameDialogOpen by remember { mutableStateOf(false) }
     // 状态 (online / away / do-not-disturb), the desktop client's status menu.
@@ -395,10 +398,16 @@ fun ServerScreen(
                     },
                     onUserClick = { user -> userPanelUserId = user.id },
                     onUserLongClick = { user -> viewModel.toggleMuteUser(user.id) },
-                    onUserLongPress = { user ->
-                        // The own row opens the same panel to read your own server
-                        // groups; the interactive sections hide themselves for self.
-                        userPanelUserId = user.id
+                    onMoveUser = { user, targetChannel ->
+                        if (user.id == viewModel.myClientId) {
+                            if (targetChannel.hasPassword && targetChannel.id in channelsNeedingPassword) {
+                                channelPasswordTarget = targetChannel
+                            } else {
+                                viewModel.moveToChannel(targetChannel.id)
+                            }
+                        } else {
+                            viewModel.moveUserToChannel(user.id, targetChannel.id)
+                        }
                     },
                     onChannelLongPress = { channel ->
                         // Long-press a channel to whisper to everyone in it (TS3 whisper
@@ -659,7 +668,36 @@ fun ServerScreen(
         )
     }
 
-    // Per-user panel (volume / mute / info) — long-press a user row
+    LaunchedEffect(moveClientPasswordRequired) {
+        val req = moveClientPasswordRequired ?: return@LaunchedEffect
+        val targetUser = users.find { it.id == req.userId }
+        val targetChannel = channels.find { it.id == req.channelId }
+        if (targetUser != null && targetChannel != null && targetUser.channelId != targetChannel.id) {
+            moveClientPasswordTarget = targetUser to targetChannel
+        }
+        viewModel.clearMoveClientPasswordRequired()
+    }
+    LaunchedEffect(users, channels, moveClientPasswordTarget) {
+        val (targetUser, targetChannel) = moveClientPasswordTarget ?: return@LaunchedEffect
+        val liveUser = users.find { it.id == targetUser.id }
+        if (liveUser == null || liveUser.channelId == targetChannel.id || channels.none { it.id == targetChannel.id }) {
+            moveClientPasswordTarget = null
+        }
+    }
+    moveClientPasswordTarget?.let { (targetUser, targetChannel) ->
+        ChannelPasswordDialog(
+            channelName = targetChannel.name,
+            title = stringResource(R.string.move_user_password_title, targetUser.nickname, targetChannel.name),
+            confirmLabel = stringResource(R.string.move_user_confirm),
+            onConfirm = { password ->
+                viewModel.moveUserToChannel(targetUser.id, targetChannel.id, password)
+                moveClientPasswordTarget = null
+            },
+            onDismiss = { moveClientPasswordTarget = null },
+        )
+    }
+
+    // Per-user panel (volume / mute / info) — tap a user row
     val panelUser = users.find { it.id == userPanelUserId }
 
     // The panel names the member's groups, and the answers to both group list
@@ -752,6 +790,7 @@ fun ServerScreen(
         textRecipients != null ||
         nicknameDialogOpen ||
         channelPasswordTarget != null ||
+        moveClientPasswordTarget != null ||
         panelUser != null ||
         awaySheetOpen ||
         pokeTarget != null ||

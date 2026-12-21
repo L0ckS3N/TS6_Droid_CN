@@ -307,6 +307,31 @@ public class Client implements AutoCloseable {
     }
 
     /**
+     * Move a user (self or another client) to a different channel.
+     *
+     * @param userId    target client ID
+     * @param channelId target channel ID
+     * @throws TsLibException on error
+     */
+    public void moveClient(int userId, long channelId) {
+        moveClient(userId, channelId, null);
+    }
+
+    /**
+     * Move a user (self or another client) to a different channel, optionally
+     * passing its password.
+     *
+     * @param userId    target client ID
+     * @param channelId target channel ID
+     * @param password  channel password (may be {@code null})
+     * @throws TsLibException on error
+     */
+    public void moveClient(int userId, long channelId, String password) {
+        checkNotClosed();
+        nativeMoveClient(nativePtr, userId, channelId, password);
+    }
+
+    /**
      * Re-synchronize the local state from the server.
      *
      * @throws TsLibException on error
@@ -490,6 +515,7 @@ public class Client implements AutoCloseable {
     private static native ServerGroup[] nativeGetServerGroups(long ptr);
     private static native ChannelGroup[] nativeGetChannelGroups(long ptr);
     private static native void nativeMoveToChannel(long ptr, long channelId, String password);
+    private static native void nativeMoveClient(long ptr, int userId, long channelId, String password);
     private static native void nativeSyncState(long ptr);
     private static native void nativeSetInputMuted(long ptr, boolean muted);
     private static native void nativeSetNickname(long ptr, String nickname);

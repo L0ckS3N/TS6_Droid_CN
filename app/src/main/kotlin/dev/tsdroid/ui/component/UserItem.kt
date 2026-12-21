@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,68 +64,100 @@ fun UserItem(
     /** The local microphone is on a whisper target set right now. */
     isWhisperModeActive: Boolean = false,
     isSelf: Boolean = false,
+    isBeingDragged: Boolean = false,
+    onDragTargetCoordinatesChanged: ((LayoutCoordinates) -> Unit)? = null,
 ) {
-    Box(modifier = modifier) {
+    val rowClickModifier = when {
+        onLongClick != null -> Modifier.combinedClickable(
+            onClick = { onClick?.invoke() },
+            onLongClick = { onLongClick.invoke() },
+        )
+        onClick != null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier
+    }
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = if (isBeingDragged) 0.35f else 1f
+        },
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(
-                    onClick = { onClick?.invoke() },
-                    onLongClick = { onLongClick?.invoke() },
-                )
-                .padding(vertical = 3.dp, horizontal = 4.dp),
+                .then(rowClickModifier)
+                .padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AvatarWithRing(
-                avatar = avatar,
-                nickname = user.nickname,
-                isTalking = user.isTalking,
-                // Own row: the server never echoes our talk status back, so the
-                // ring runs on local VAD — mark it amber while密聊 is on, which
-                // is exactly when the microphone is going somewhere else.
-                isWhisperTalking = isWhisperTalking || (isSelf && isWhisperModeActive),
-                isRecording = user.isRecording,
-                isInputMuted = user.isInputMuted || !user.hasInputHardware,
-                isOutputMuted = user.isOutputMuted,
-            )
-
-            Spacer(Modifier.width(8.dp))
-
-            Text(
-                text = user.nickname,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-                color = when {
-                    user.isTalking -> MaterialTheme.colorScheme.primary
-                    user.isAway -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-
-            if (user.isTalking) {
-                Text(stringResource(R.string.state_live), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary, maxLines = 1)
-            }
-            // Detail status icons on the right
-            if (user.isRecording) {
-                Icon(
-                    Icons.Default.RadioButtonChecked,
-                    contentDescription = stringResource(R.string.status_recording),
-                    modifier = Modifier.size(14.dp),
-                    tint = Color(0xFFF44336),
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 38.dp)
+                    .then(
+                        if (onDragTargetCoordinatesChanged != null) {
+                            Modifier.onGloballyPositioned { coords ->
+                                onDragTargetCoordinatesChanged(coords)
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(start = 4.dp, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AvatarWithRing(
+                    avatar = avatar,
+                    nickname = user.nickname,
+                    isTalking = user.isTalking,
+                    // Own row: the server never echoes our talk status back, so the
+                    // ring runs on local VAD — mark it amber while密聊 is on, which
+                    // is exactly when the microphone is going somewhere else.
+                    isWhisperTalking = isWhisperTalking || (isSelf && isWhisperModeActive),
+                    isRecording = user.isRecording,
+                    isInputMuted = user.isInputMuted || !user.hasInputHardware,
+                    isOutputMuted = user.isOutputMuted,
                 )
-                Spacer(Modifier.width(2.dp))
-            }
-            if (user.isAway) {
-                Icon(
-                    Icons.Default.NightsStay,
-                    contentDescription = stringResource(R.string.status_away),
-                    modifier = Modifier.size(14.dp),
-                    tint = Color(0xFFFF9800),
+
+                Spacer(Modifier.width(8.dp))
+
+                Text(
+                    text = user.nickname,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                    color = when {
+                        user.isTalking -> MaterialTheme.colorScheme.primary
+                        user.isAway -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
                 )
-                Spacer(Modifier.width(2.dp))
+
+                if (user.isTalking) {
+                    Text(
+                        stringResource(R.string.state_live),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+                // Detail status icons on the right
+                if (user.isRecording) {
+                    Icon(
+                        Icons.Default.RadioButtonChecked,
+                        contentDescription = stringResource(R.string.status_recording),
+                        modifier = Modifier.size(14.dp),
+                        tint = Color(0xFFF44336),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                }
+                if (user.isAway) {
+                    Icon(
+                        Icons.Default.NightsStay,
+                        contentDescription = stringResource(R.string.status_away),
+                        modifier = Modifier.size(14.dp),
+                        tint = Color(0xFFFF9800),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                }
             }
             
             // Inline whisper toggle. Whispering to yourself is meaningless, so
@@ -183,7 +219,7 @@ private val defaultAvatarColors = listOf(
 )
 
 @Composable
-private fun AvatarWithRing(
+internal fun AvatarWithRing(
     avatar: ImageBitmap?,
     nickname: String,
     isTalking: Boolean,

@@ -316,4 +316,12 @@
     <string name="poke_acknowledge">OK</string>
     <string name="poke_back">Répondre</string>
     <string name="poke_dismiss_all">Tout fermer (%1$d)</string>
+
+    <!-- Déplacement par glisser-déposer -->
+    <string name="move_user_drag_hint">Glissez vers un salon et relâchez pour déplacer</string>
+    <string name="move_user_drop_to">Relâcher pour déplacer vers %1$s</string>
+    <string name="move_user_drop_here">Déposer ici</string>
+    <string name="move_user_current_channel">Salon actuel</string>
+    <string name="move_user_password_title">Déplacer %1$s vers %2$s</string>
+    <string name="move_user_confirm">Déplacer</string>
 </resources>

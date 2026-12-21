@@ -315,4 +315,12 @@
     <string name="poke_acknowledge">知道了</string>
     <string name="poke_back">回戳</string>
     <string name="poke_dismiss_all">全部关闭 (%1$d)</string>
+
+    <!-- 拖拽挪人 -->
+    <string name="move_user_drag_hint">拖动到目标频道松手移动</string>
+    <string name="move_user_drop_to">松手移至 %1$s</string>
+    <string name="move_user_drop_here">移至此处</string>
+    <string name="move_user_current_channel">当前所在频道</string>
+    <string name="move_user_password_title">将 %1$s 移至 %2$s</string>
+    <string name="move_user_confirm">移动</string>
 </resources>
